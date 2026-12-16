@@ -1,0 +1,51 @@
+name: Publish feedback Worker
+
+on:
+  workflow_dispatch:
+    inputs:
+      test_only:
+        type: boolean
+        description: "Send one public synthetic issue instead of deploying"
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check Windows client and generate contract fixture
+        shell: powershell
+        run: '& .\tests\feedback.Tests.ps1'
+      - name: Test Worker
+        run: node --test worker/index.test.mjs
+      - name: Exercise the Windows client against the public service
+        if: inputs.test_only
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms
+          . .\payload\feedback.ps1
+          $script:feedback=[IO.File]::ReadAllText((Resolve-Path payload/feedback.json).Path) | ConvertFrom-Json
+          $json=Feedback-Json (Feedback-Device) $feedback.results[5] @($feedback.stages[11]) "Automated delivery check. Synthetic data only." $false
+          Write-Host "Published issue $(Send-Feedback $json)"
+      - name: Prepare pinned Wrangler
+        if: ${{ !inputs.test_only }}
+        run: npm install --prefix "$env:RUNNER_TEMP/cf" --no-audit --no-fund wrangler@4.174.0
+      - name: Deploy only the feedback Worker
+        if: ${{ !inputs.test_only }}
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.OPPO_CF_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.OPPO_CF_DEPLOY_TOKEN }}
+        run: |
+          if (!$env:CLOUDFLARE_ACCOUNT_ID -or !$env:CLOUDFLARE_API_TOKEN) {throw 'Deployment secrets missing'}
+          & "$env:RUNNER_TEMP/cf/node_modules/.bin/wrangler.cmd" deploy --config worker/wrangler.toml
+          if ($LASTEXITCODE) {throw 'Worker deployment failed'}
