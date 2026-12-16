@@ -34,14 +34,14 @@ public class TestFeedbackHandler : HttpMessageHandler {
     public string endpoint="https://oppo-cleaner-feedback.test.workers.dev/v1/feedback";
     public int posts;
     public string payload;
-    public HttpStatusCode code=HttpStatusCode.Created;
+    public int code=201;
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken token) {
         await Task.Delay(25, token).ConfigureAwait(false);
         if(r.Method==HttpMethod.Get) return new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(endpoint)};
         posts++;
         if(r.Method!=HttpMethod.Post || r.RequestUri.AbsoluteUri!=endpoint) throw new System.Exception("Invalid request");
         payload=await r.Content.ReadAsStringAsync().ConfigureAwait(false);
-        return new HttpResponseMessage(code){Content=new StringContent("{\"issue\":42}")};
+        return new HttpResponseMessage((HttpStatusCode)code){Content=new StringContent("{\"issue\":42}")};
     }
 }
 '@
@@ -53,7 +53,11 @@ foreach($case in @('redirect','rate','unknown')){
     if($case -eq 'rate'){$handler.code=429}
     if($case -eq 'unknown'){$handler.code=502}
     $blocked=$false
-    try{$null=Invoke-FeedbackRequest $handler $json}catch{$blocked=$true}
+    try{$null=Invoke-FeedbackRequest $handler $json}catch{
+        $blocked=$true
+        if($case -eq 'rate' -and $_.Exception.Message -notmatch 'Лимит'){throw}
+        if($case -eq 'unknown' -and $_.Exception.Message -notmatch 'не подтверждена'){throw}
+    }
     if(!$blocked -or $handler.posts -gt 1 -or ($case -eq 'redirect' -and $handler.posts)){throw "Failed to handle $case"}
 }
 Write-Host 'PASS: Windows HTTP client, exact preview, invalid address, 429 and unconfirmed publication without retry'
