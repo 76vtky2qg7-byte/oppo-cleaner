@@ -37,15 +37,21 @@ internal static class Program
                         throw new IOException("Неполный встроенный комплект.");
                     if (test)
                     {
-                        var check = Run(adb, "version", home, false);
+                        var check = Run(adb, "version", home, false, false);
                         if (check.Item1 != 0 || !check.Item2.Contains("Android Debug Bridge"))
                             throw new IOException("ADB version failed: " + check.Item2);
-                        return 0;
                     }
                     string powershell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
-                    string command = "-NoLogo -NoProfile -STA -Command \"$ErrorActionPreference='Stop'; try { & ([scriptblock]::Create([IO.File]::ReadAllText((Join-Path $env:OPPO_CLEANER_HOME 'wizard.ps1')),[Text.Encoding]::UTF8))) } catch { [Console]::Error.WriteLine($_.ToString()); exit 1 }\"";
-                    var result = Run(powershell, command, home, true);
+                    // EncodedCommand avoids Windows command-line quoting ambiguities.
+                    string payload = "$ErrorActionPreference='Stop'; try { & ([scriptblock]::Create([IO.File]::ReadAllText((Join-Path $env:OPPO_CLEANER_HOME 'wizard.ps1'),[Text.Encoding]::UTF8))) } catch { [Console]::Error.WriteLine($_.ToString()); exit 1 }";
+                    string command = "-NoLogo -NoProfile -STA -EncodedCommand " + Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(payload));
+                    var result = Run(powershell, command, home, true, test);
                     if (result.Item1 != 0) throw new IOException("Мастер завершился с ошибкой:\n" + result.Item2);
+                    if (test)
+                    {
+                        if (!result.Item2.Contains("PASS: GUI construction")) throw new IOException("GUI smoke test did not finish:\n" + result.Item2);
+                        File.WriteAllText(Path.Combine(Path.GetTempPath(),"oppo-cleaner-selftest-ok.txt"),result.Item2);
+                    }
                     return 0;
                 }
                 finally { if (locked) mutex.ReleaseMutex(); }
@@ -106,18 +112,19 @@ internal static class Program
         }
     }
 
-    private static Tuple<int,string> Run(string file, string arguments, string home, bool wizard)
+    private static Tuple<int,string> Run(string file, string arguments, string home, bool wizard, bool smokeTest)
     {
         var start = new ProcessStartInfo(file,arguments) {
             UseShellExecute=false, CreateNoWindow=true, WorkingDirectory=home,
             RedirectStandardOutput=true, RedirectStandardError=true
         };
         start.EnvironmentVariables["OPPO_CLEANER_HOME"]=home;
+        start.EnvironmentVariables["OPPO_CLEANER_SMOKE_TEST"]=smokeTest ? "1" : "0";
         using (var p=Process.Start(start))
         {
             var stdout=p.StandardOutput.ReadToEndAsync();
             var stderr=p.StandardError.ReadToEndAsync();
-            if (!wizard && !p.WaitForExit(20000)) { p.Kill(); throw new TimeoutException("ADB self-test timeout."); }
+            if ((!wizard || smokeTest) && !p.WaitForExit(smokeTest ? 120000 : 20000)) { p.Kill(); throw new TimeoutException("Self-test timeout."); }
             p.WaitForExit();
             return Tuple.Create(p.ExitCode,stdout.Result+"\n"+stderr.Result);
         }
