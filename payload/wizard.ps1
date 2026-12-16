@@ -259,7 +259,7 @@ function Action-Allowed([string]$pkg,[string]$action) {
 }
 function Apply-Plan {
     Assert-Device; Read-Inventory
-    $todo=@($script:catalog | Where-Object { Action-Allowed $_.Package $script:actions[$_.Package] } | Sort-Object @{Expression={if($script:actions[$_.Package] -eq 'Отключить'){0}else{1}}})
+    $todo=@($script:catalog | Where-Object { Action-Allowed $_.Package $script:actions[$_.Package] } | Sort-Object @{Expression={if($script:actions[$_.Package] -eq 'Отключить'){0}else{1}}}, @{Expression={$_.Package}})
     $script:batchErrors=@()
     if ($todo.Count -eq 0) { $script:result='Нет выбранных доступных операций.'; return }
     $script:journal=Join-Path $script:store ('restore-'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff')+'.json')
