@@ -25,6 +25,15 @@ jobs:
           Write-Host "PASS: Windows PowerShell $($PSVersionTable.PSVersion) x64"
           & .\tests\wizard.Tests.ps1
           & .\tests\profile.Tests.ps1
+          & .\tests\feedback.Tests.ps1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Test Worker against desktop JSON and bundle without credentials
+        shell: bash
+        run: |
+          node --test worker/index.test.mjs
+          npx --yes wrangler@4 deploy --dry-run --config worker/wrangler.toml --outdir ../worker-build
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -39,7 +48,7 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference='Stop'
-          Copy-Item payload\wizard.ps1 payload-build\wizard.ps1
+          Copy-Item payload\* payload-build -Recurse -Force
           $upstream='https://raw.githubusercontent.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation/v1.3.1'
           Invoke-WebRequest -UseBasicParsing -Uri "$upstream/resources/assets/uad_lists.json" -OutFile payload-build\uad_lists.json
           Invoke-WebRequest -UseBasicParsing -Uri "$upstream/LICENSE" -OutFile payload-build\third-party\UAD-LICENSE.txt

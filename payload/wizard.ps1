@@ -14,127 +14,10 @@ $script:log = Join-Path $script:store ('wizard-' + $script:sessionId + '.log')
 $script:errorLog = Join-Path $script:store ('errors-' + $script:sessionId + '.jsonl')
 $script:lastAdb=$null; $script:lastFailure=$null; $script:errors=@(); $script:batchErrors=@()
 
-$catalogText = @'
-Group	Package	Description	Previous	Recommendation	Warn	Detail
-01 Предустановленные приложения	com.facebook.appmanager	Менеджер приложений Facebook	uninstall	disable	false	Управляет установкой и обновлением приложений Meta в предустановленном наборе. Без него эти механизмы могут перестать работать; не нужен обычным звонкам.
-01 Предустановленные приложения	com.facebook.services	Фоновые службы Facebook	uninstall	disable	false	Фоновые компоненты интеграции Meta. Отключение может убрать часть интеграции Facebook, но не гарантирует отсутствие всех сетевых запросов Meta.
-01 Предустановленные приложения	com.facebook.system	Компонент установки Facebook	uninstall	disable	false	Предустановленный компонент распространения приложений Meta. Удаление для пользователя не стирает системный образ и может отключить автоматическое развёртывание этих приложений.
-01 Предустановленные приложения	com.netflix.mediaclient	Netflix	uninstall	keep	false	Клиент просмотра фильмов и сериалов. Удаление убирает приложение, его уведомления и фоновые процессы; просмотр через него станет недоступен.
-01 Предустановленные приложения	com.netflix.partner.activation	Партнёрская активация Netflix	uninstall	disable	false	Компонент партнёрской предустановки Netflix. Без него может не работать предложение активации Netflix от производителя.
-01 Предустановленные приложения	com.google.android.youtube	YouTube	uninstall	keep	false	Клиент YouTube. После удаления просмотр возможен через браузер, но не через это приложение; локальные загрузки могут быть потеряны.
-01 Предустановленные приложения	com.google.android.gm	Gmail	uninstall	keep	false	Почтовый клиент Google. Прекратятся его уведомления и синхронизация; учётная запись Google целиком не удаляется.
-01 Предустановленные приложения	com.google.android.keep	Google Keep	uninstall	keep	false	Заметки и списки Google. Прекратится локальный доступ и синхронизация через Keep; несинхронизированные заметки следует сохранить заранее.
-01 Предустановленные приложения	com.google.android.calendar	Календарь Google	uninstall	keep	false	Клиент календаря Google. Не будут доступны его интерфейс и напоминания; системный поставщик календаря является отдельным пакетом.
-01 Предустановленные приложения	com.heytap.music	Музыка OPPO	uninstall	keep	false	Музыкальный проигрыватель OPPO. Удаление убирает этот способ воспроизведения и его уведомления; обычные аудиофайлы остаются отдельными файлами.
-01 Предустановленные приложения	com.coloros.video	Видеоплеер OPPO	uninstall	keep	false	Штатный видеоплеер ColorOS. Может исчезнуть обработчик видео в галерее и проводнике; нужен альтернативный проигрыватель.
-01 Предустановленные приложения	com.caf.fmradio	FM-радио	uninstall	keep	false	Приложение FM-радио для совместимого оборудования. Радиоприём через него станет недоступным; это не модем мобильной связи.
-02 Магазины и автоустановка	android.autoinstalls.config.oppo	Конфигурация автоустановки приложений OPPO	uninstall	disable	false	Конфигурация OEM для автоматической установки приложений при первоначальной настройке. Удаление не убирает уже установленные игры и рекламные ярлыки.
-02 Магазины и автоустановка	com.heytap.market	Магазин OPPO; ранее удаление не прошло, отключение удалось	uninstall	disable	false	Магазин приложений HeyTap. Отключение прекращает его обычный запуск и автообновления через этот магазин; Google Play остаётся отдельным. Ранее удаление было запрещено, а отключение удалось.
-02 Магазины и автоустановка	com.nearme.instant.platform	Платформа мгновенных приложений; ранее ColorOS отказала в изменении	uninstall	keep	true	Платформа запуска приложений без установки. Мгновенный запуск может перестать работать. Ранее ColorOS отклоняла изменение этого пакета.
-02 Магазины и автоустановка	com.oppo.quicksearchbox	Поисковый сервис OPPO	uninstall	keep	false	Поисковая интеграция рабочего стола OPPO. Может исчезнуть поиск свайпом или часть подсказок; это не пакет системного лаунчера.
-02 Магазины и автоустановка	com.android.providers.partnerbookmarks	Предустановленные закладки	uninstall	disable	false	Поставщик партнёрских закладок браузера. Отключение может убрать предустановленные ссылки; обычные пользовательские закладки зависят от браузера.
-02 Магазины и автоустановка	com.android.email.partnerprovider	Партнёрская конфигурация почты	uninstall	keep	false	Компонент предустановленной конфигурации почты. Может повлиять на автоматическую настройку некоторых почтовых клиентов, если они используют этот поставщик.
-02 Магазины и автоустановка	com.oplus.vip	Сервис привилегий OPPO	uninstall	keep	false	Предположительно сервис предложений или привилегий OPPO. Точные зависимости неизвестны; экономия батареи не доказана.
-03 Дополнительные функции ColorOS	com.android.egg	Пасхалка Android	uninstall	keep	false	Скрытая демонстрационная функция Android в сведениях о версии. Её удаление не должно влиять на обычные приложения; это не основной интерфейс системы.
-03 Дополнительные функции ColorOS	com.coloros.calculator	Калькулятор	keep	keep	false	Штатный калькулятор. Полезен для вычислений; сохранён по выбранному профилю. Постоянная фоновая нагрузка не установлена.
-03 Дополнительные функции ColorOS	com.coloros.childrenspace	Детский режим и ограничения доступа	keep	keep	true	Детский режим ColorOS. Могут перестать работать ограничения доступа и управление детским пространством.
-03 Дополнительные функции ColorOS	com.coloros.floatassistant	Плавающий помощник	uninstall	keep	true	Плавающие элементы и быстрые действия ColorOS. Можно потерять быстрый доступ к навигации и инструментам.
-03 Дополнительные функции ColorOS	com.coloros.healthcheck	Диагностика устройства; зависимости не подтверждены	uninstall	keep	false	Предположительно проверка состояния устройства. Могут пропасть встроенные диагностические проверки; назначение всех служб не подтверждено.
-03 Дополнительные функции ColorOS	com.coloros.karaoke	Караоке	uninstall	keep	false	Караоке и связанные аудиоэффекты производителя. После удаления эти дополнительные функции могут исчезнуть; основная аудиосистема отдельная.
-03 Дополнительные функции ColorOS	com.coloros.operationManual	Руководство пользователя	uninstall	keep	false	Встроенное руководство по эксплуатации. После удаления подсказки и документация OPPO могут стать недоступными.
-03 Дополнительные функции ColorOS	com.coloros.scenemode	Сценарии использования; зависимости не подтверждены	uninstall	keep	false	Контекстные режимы и сценарии использования. Удаление может нарушить автоматизацию сценариев; полный набор зависимостей не подтверждён.
-03 Дополнительные функции ColorOS	com.coloros.smartdrive	Режим вождения	uninstall	keep	false	Дополнительные функции режима вождения OPPO. Могут исчезнуть автоматические сценарии поездки; это не навигатор, но интеграция с другими службами возможна.
-03 Дополнительные функции ColorOS	com.coloros.smartsidebar	Боковая панель	uninstall	keep	false	Боковая панель быстрого доступа к приложениям и инструментам. После удаления исчезнет соответствующий интерфейс; системный рабочий стол отдельный.
-03 Дополнительные функции ColorOS	com.oplus.healthservice	Служба состояния устройства; точная роль неизвестна	uninstall	keep	false	Предположительно служба состояния устройства. Не доказано, что это только телеметрия; после изменения возможны сбои связанных функций.
-03 Дополнительные функции ColorOS	com.google.android.accessibility.switchaccess	Специальные возможности управления	uninstall	keep	true	Управление телефоном с помощью переключателей. Если это основной способ управления, можно потерять доступ к интерфейсу.
-04 Оформление и экран	com.android.theme.font.notoserifsource	Дополнительный системный шрифт	disable	keep	false	Дополнительный шрифт семейства Noto Serif. Отключение может изменить вид текста или резервный шрифт; прирост автономности не установлен.
-04 Оформление и экран	com.heytap.colorfulengine	Компонент оформления; точная роль зависит от прошивки	disable	keep	false	Предположительно визуальный движок тем и эффектов. Могут измениться оформление и анимации; точная реализация зависит от прошивки.
-04 Оформление и экран	com.heytap.pictorial	Карусель обоев	disable	disable	false	Карусель изображений экрана блокировки. Отключение убирает её обновления и может остановить загрузку новых обоев этим сервисом.
-04 Оформление и экран	com.oplus.aod	Always On Display	disable	keep	false	Отображение информации на выключенном экране AMOLED. Отключение убирает AOD; эффект на батарею зависит от прежних настроек.
-04 Оформление и экран	com.oplus.eyeprotect	Режим комфорта для глаз	disable	keep	false	Режим уменьшения синего света и комфортной цветовой температуры. После отключения соответствующие настройки могут исчезнуть; это не телеметрия.
-04 Оформление и экран	com.oplus.omoji	Анимированные аватары	disable	keep	false	Анимированные аватары OPPO. Могут исчезнуть аватары и связанные эффекты в интерфейсе; расход батареи не измерен.
-05 Диагностика и телеметрия	com.android.traceur	Трассировка Android	uninstall	keep	false	Штатный интерфейс записи системных трасс Android. Без него отладка производительности через этот интерфейс может стать недоступна; сам по себе пакет не доказывает сетевой сбор.
-05 Диагностика и телеметрия	com.google.android.feedback	Отправка отзывов Google	uninstall	disable	false	Интерфейс отправки отзывов и отчётов Google. Удаление лишает возможности отправить отзыв через него, но не отключает всю диагностику Google.
-05 Диагностика и телеметрия	com.google.android.gms.location.history	История местоположений Google, не основной GPS	uninstall	keep	true	История местоположений Google. Возможны пропуски в хронологии перемещений.
-05 Диагностика и телеметрия	com.oplus.crashbox	Журналы сбоев	uninstall	keep	false	Предположительно сбор сведений о сбоях OPPO. Удаление может затруднить диагностику; конкретные получатели и объём данных не подтверждены.
-05 Диагностика и телеметрия	com.oplus.interconnectcollectkit	Предположительно сбор диагностики	uninstall	keep	false	Предположительно сбор данных о взаимодействии устройств. Возможны зависимости функций соединения; сетевое назначение не подтверждено.
-05 Диагностика и телеметрия	com.oplus.logkit	Системное журналирование	uninstall	keep	false	Средство системных журналов производителя. Удаление может лишить встроенные инструменты диагностических отчётов; наличие сетевой передачи не доказано.
-05 Диагностика и телеметрия	com.oplus.obrain	Предположительно диагностика; точные зависимости неизвестны	uninstall	keep	false	Закрытый компонент OPPO, предположительно связанный с диагностикой. Неизвестно, какие другие функции его используют; улучшение автономности не гарантировано.
-05 Диагностика и телеметрия	com.oplus.olc	Журналирование OPPO	uninstall	keep	false	Компонент журналирования OPPO. Удаление может нарушить формирование некоторых диагностических отчётов; это не доказательство передачи всех логов наружу.
-05 Диагностика и телеметрия	com.oplus.onetrace	Системная трассировка	uninstall	keep	false	Предположительно средство записи системных трасс производителя. Может исчезнуть часть диагностики; точные зависимости неизвестны.
-05 Диагностика и телеметрия	com.oplus.qualityprotect	Контроль качества и диагностика; зависимости неизвестны	uninstall	keep	false	Компонент контроля качества и диагностики. Назначение закрыто; удаление может затронуть и другие сервисы. Не считать его исключительно рекламным.
-05 Диагностика и телеметрия	com.oplus.statistics.rom	Статистика ColorOS	uninstall	keep	false	Компонент статистики ColorOS. Удаление может ограничить один канал сбора статистики; другие системные компоненты могут продолжать работать.
-05 Диагностика и телеметрия	com.qualcomm.qti.devicestatisticsservice	Статистика устройства Qualcomm	uninstall	keep	false	Предположительно статистика платформы Qualcomm. Возможности диагностики могут сократиться; назначение и сетевые обращения конкретной сборки не измерены.
-06 Реклама и персонализация Google	com.google.android.adservices.api	Рекламные API Android	uninstall	keep	false	Системные интерфейсы рекламной персонализации Android. Их удаление может изменить работу приложений, использующих эти API; это не универсальный блокировщик рекламы.
-06 Реклама и персонализация Google	com.google.mainline.adservices	Модуль рекламных сервисов Android	uninstall	keep	false	Системный модуль рекламных сервисов Android. Его обновления и зависимости могут управляться системой; удаление не гарантирует исчезновение рекламы.
-06 Реклама и персонализация Google	com.google.android.federatedcompute	Федеративные вычисления	uninstall	keep	false	Компонент федеративных вычислений на устройстве. Может использоваться для улучшения моделей; его наличие не означает отправку всей пользовательской информации.
-06 Реклама и персонализация Google	com.google.android.ondevicepersonalization.services	Персонализация на устройстве	uninstall	keep	false	Сервисы персонализации Android. После удаления отдельные персонализированные функции могут перестать работать; объём фоновой активности не измерен.
-07 Прочие службы	com.google.android.apps.restore	Восстановление из резервной копии Google	uninstall	keep	true	Восстановление из резервных копий Google. Возврат приложений и настроек при настройке устройства может стать недоступен.
-07 Прочие службы	com.google.ar.core	Дополненная реальность ARCore	uninstall	keep	false	Службы Google для дополненной реальности. После удаления приложения с AR могут не работать; обычная камера и навигация — отдельные функции.
-07 Прочие службы	com.oplus.bttestmode	Тестирование Bluetooth	disable	keep	false	Предположительно инженерные тесты Bluetooth. Отключение может убрать тестовый интерфейс; обычное сопряжение зависит от других компонентов, но проверка обязательна.
-07 Прочие службы	com.oplus.games	Игровой центр OPPO	keep	keep	false	Игровой центр и игровые инструменты OPPO. Оставлен по выбранному профилю; при наличии рекомендаций можно управлять ими в настройках самого приложения.
-07 Прочие службы	com.oplus.ocloud	Облако OPPO; проверь данные и аккаунт перед изменением	uninstall	keep	false	Клиент облачной синхронизации OPPO. Удаление может прекратить резервирование и доступ к облачным функциям; сначала сохранить несинхронизированные данные.
-07 Прочие службы	com.oplus.pay	Платежи OPPO; ранее ColorOS отказала в изменении	uninstall	keep	true	Платёжная интеграция OPPO. Платежи могут перестать работать. Ранее ColorOS отклоняла изменение этого пакета.
-07 Прочие службы	com.oplus.wifitest	Тестирование Wi-Fi	disable	keep	false	Предположительно инженерные тесты Wi-Fi. Отключение может убрать тестовый интерфейс; стабильность обычного Wi-Fi после изменения не подтверждена.
-07 Прочие службы	com.ted.number	Предположительно определитель номера	keep	keep	true	Вероятно, определитель номера или связанный справочник. При звонке могут исчезнуть сведения об абоненте.
-08 GPS и навигация	com.oplus.location	Геолокация OPPO	keep	keep	true	Провайдер геолокации OPPO. Навигатор и приложения доставки могут перестать получать координаты.
-08 GPS и навигация	com.oplus.locationproxy	Дополнительный компонент местоположения; возможна телеметрия, зависимости неизвестны	disable	keep	true	Служба геолокации OPPO. Зависимости точно не известны. Возможны ошибки позиционирования и фоновой передачи координат.
-08 GPS и навигация	com.qualcomm.location	Геолокация Qualcomm, может участвовать в экстренном позиционировании	keep	keep	true	Служба местоположения Qualcomm. Возможны сбои навигации и определения местоположения при экстренных вызовах.
-08 GPS и навигация	com.google.android.apps.maps	Google Карты, запасной навигатор	keep	keep	false	Навигатор Google. Сохранён как запасной вариант; при помехах GPS смена приложения не гарантирует исправление определения координат.
-09 Qualcomm и оборудование	com.qti.confuridialer	Конференц-связь; точные зависимости неизвестны	disable	keep	true	Конференц-связь Qualcomm. Возможны сбои групповых звонков и связанных функций IMS.
-09 Qualcomm и оборудование	com.qti.qcc	Диагностика Qualcomm	uninstall	keep	false	Предположительно служба диагностики Qualcomm. Точные зависимости от оборудования не установлены; удаление может уменьшить возможности диагностики.
-09 Qualcomm и оборудование	com.qti.service.colorservice	Управление цветопередачей	keep	keep	true	Настройка цветов дисплея Qualcomm. Может нарушиться работа цветовых профилей экрана.
-09 Qualcomm и оборудование	com.qti.snapdragon.qdcm_ff	Калибровка дисплея	keep	keep	true	Калибровка дисплея Qualcomm. Возможны искажение цветов и сбои аппаратной коррекции изображения.
-09 Qualcomm и оборудование	com.qti.xdivert	Переадресация вызовов между SIM	keep	keep	true	Переадресация вызовов между SIM. Возможны пропущенные звонки при работе с двумя SIM-картами.
-09 Qualcomm и оборудование	com.qualcomm.atfwd	Обработка AT-команд	keep	keep	true	Служба взаимодействия с модемом через AT-команды. Изменение может нарушить связь системы с оборудованием.
-09 Qualcomm и оборудование	com.qualcomm.embms	Службы широковещательной LTE	keep	keep	true	Компонент LTE broadcast. Могут стать недоступны службы широковещательной передачи данных в сети LTE.
-09 Qualcomm и оборудование	com.qualcomm.qti.ims	IMS, VoLTE и Wi-Fi Calling	keep	keep	true	Платформа IMS. Могут перестать работать звонки через VoLTE и Wi-Fi, а также часть функций обмена сообщениями.
-09 Qualcomm и оборудование	com.qualcomm.qti.modemtestmode	Тестирование модема	disable	keep	true	Вероятно, тестовый интерфейс модема. Возможна потеря диагностики модема. Влияние на обычную связь не проверено.
-09 Qualcomm и оборудование	com.qualcomm.qti.performancemode	Управление производительностью	keep	keep	true	Управление производительностью. Возможны замедление интерфейса, нагрев или повышенный расход заряда.
-09 Qualcomm и оборудование	com.qualcomm.qti.powersavemode	Управление энергосбережением	keep	keep	true	Управление энергосбережением. Возможны изменения фоновой работы приложений и задержки уведомлений.
-09 Qualcomm и оборудование	com.qualcomm.qti.qcolor	Цветопередача	keep	keep	true	Управление цветопередачей Qualcomm. Могут перестать работать настройки цвета экрана.
-09 Qualcomm и оборудование	com.qualcomm.qti.remoteSimlockAuth	Авторизация блокировки SIM	keep	keep	true	Служба авторизации SIM. Возможны проблемы с регистрацией в сети и использованием SIM-карты.
-09 Qualcomm и оборудование	com.qualcomm.qti.ridemodeaudio	Аудиофункции режима поездки	keep	keep	true	Аудиокомпонент режима поездки. Возможны сбои звука и вызовов в этом режиме.
-09 Qualcomm и оборудование	com.qualcomm.qti.seccamservice	Компонент камеры Qualcomm	keep	keep	true	Защищённая камера Qualcomm. Возможны сбои съёмки и приложений, использующих защищённый доступ к камере.
-09 Qualcomm и оборудование	com.qualcomm.qti.simcontacts	Контакты SIM	keep	keep	true	Доступ к контактам SIM. Номера с SIM-карты могут исчезнуть из телефонной книги.
-09 Qualcomm и оборудование	com.qualcomm.qti.uim	Работа SIM/UIM	keep	keep	true	Управление SIM/UIM. Телефон может перестать распознавать SIM-карту или регистрироваться в мобильной сети.
-09 Qualcomm и оборудование	com.qualcomm.qti.uimGbaApp	Авторизация через SIM	keep	keep	true	Аутентификация GBA через SIM. Возможны сбои авторизации в сервисах оператора и IMS.
-09 Qualcomm и оборудование	com.qualcomm.qti.xrcb	Компонент XR; точная роль неизвестна	disable	keep	false	Предположительно вспомогательный XR-компонент. Полное назначение не подтверждено; отключение может затронуть приложения виртуальной или дополненной реальности.
-09 Qualcomm и оборудование	com.qualcomm.qti.xrvd.service	Компонент виртуального дисплея XR	disable	keep	false	Предположительно сервис виртуального дисплея XR. Точные зависимости неизвестны.
-09 Qualcomm и оборудование	com.qualcomm.uimremoteclient	Удалённый доступ к SIM	keep	keep	true	Клиент удалённого взаимодействия с SIM. Возможны сбои функций SIM и связанных сетевых сервисов.
-09 Qualcomm и оборудование	com.qualcomm.uimremoteserver	Служба удалённого доступа к SIM	keep	keep	true	Сервер удалённого взаимодействия с SIM. Возможны сбои услуг оператора и функций SIM.
-10 Уведомления и системные службы	com.heytap.mcs	Push-уведомления OPPO	keep	keep	true	Push-служба HeyTap. Уведомления совместимых приложений, в том числе о новых заказах, могут приходить с задержкой или исчезнуть.
-10 Уведомления и системные службы	com.coloros.ocs.opencapabilityservice	Платформа OPPO; отключение может повлиять на дополнительные уведомления	disable	keep	true	Дополнительные функции ColorOS. Возможны сбои интерактивных уведомлений и Live Alerts.
-10 Уведомления и системные службы	com.coloros.phonemanager	Диспетчер телефона и безопасности	keep	keep	true	Диспетчер телефона и безопасности. Могут перестать работать управление разрешениями и проверка приложений.
-10 Уведомления и системные службы	com.coloros.sceneservice	Контекстные сценарии и рекомендации; зависимости неизвестны	uninstall	keep	false	Закрытая служба контекстных сценариев OPPO. Может обслуживать предложения и автоматические сценарии; точные зависимости не подтверждены.
-10 Уведомления и системные службы	com.oplus.postmanservice	Внутренняя служба OPPO; точная роль неизвестна	keep	keep	true	Внутренняя служба OPPO. Назначение подтверждено частично. Возможны сбои обмена сообщениями между системными компонентами.
-10 Уведомления и системные службы	com.oplus.powermonitor	Мониторинг энергопотребления и температуры	disable	keep	true	Мониторинг питания и температуры. Система может потерять часть диагностики энергопотребления и нагрева.
-10 Уведомления и системные службы	com.oplus.sauhelper	Вспомогательная служба обновлений	keep	keep	true	Помощник обновлений OPPO. Возможны проблемы с установкой обновлений системы и безопасности.
-10 Уведомления и системные службы	com.oplus.onet	Внутренний компонент OPPO; точная роль неизвестна	keep	keep	true	Внутренний компонент OPPO. Точное назначение неизвестно. Последствия для зависимых системных служб не проверены.
-10 Уведомления и системные службы	com.oplus.stdsp	Служба безопасности/диагностики; точная роль неизвестна	keep	keep	true	Закрытая служба диагностики или безопасности. Изменение может ослабить защиту устройства.
-10 Уведомления и системные службы	com.oplus.lfeh	Предположительно системное журналирование	uninstall	keep	false	Предположительно системное журналирование. Не доказано, что пакет только собирает статистику; при удалении возможна потеря диагностики или связанных функций.
-10 Уведомления и системные службы	com.daemon.shelper	Предположительно мониторинг и журналирование	uninstall	keep	false	Предположительно вспомогательный мониторинг и сбор журналов. Точные зависимости не подтверждены; удаление не гарантирует отсутствие телеметрии.
-10 Уведомления и системные службы	com.wapi.wapicertmanage	Сертификаты WAPI	keep	keep	true	Управление сертификатами WAPI. Возможны ошибки подключения к беспроводным сетям, использующим WAPI.
-11 Безопасность и визуальные компоненты	com.oplus.encryption	Компонент шифрования OPPO	keep	keep	true	Компонент шифрования OPPO. Есть риск потерять доступ к защищённым данным.
-11 Безопасность и визуальные компоненты	com.oplus.securitykeyboard	Защищённая клавиатура	keep	keep	true	Защищённая клавиатура ColorOS. При вводе паролей и платёжных данных защищённый режим может стать недоступен.
-11 Безопасность и визуальные компоненты	com.oplus.engineercamera	Инженерное тестирование камеры	disable	keep	true	Инженерная диагностика камеры. Тесты камеры могут перестать работать. Влияние на обычную съёмку не проверено.
-11 Безопасность и визуальные компоненты	com.oplus.engineermode	Инженерный режим	keep	keep	true	Инженерное меню OPPO. Возможна потеря аппаратной диагностики. Зависимости от других компонентов неизвестны.
-11 Безопасность и визуальные компоненты	com.oplus.engineernetwork	Инженерная диагностика сети	keep	keep	true	Инженерная диагностика сети. Могут стать недоступны тесты связи и сетевого оборудования.
-11 Безопасность и визуальные компоненты	com.oplus.portrait	Оформление Always On Display (Canvas)	disable	keep	false	Предположительно оформление Canvas для Always On Display. Отключение может убрать портретный эффект; расход батареи не измерен.
-11 Безопасность и визуальные компоненты	com.coloros.securepay	Защита платежей	keep	keep	true	Защита платежей ColorOS. Возможны ослабление защиты и сбои банковских приложений.
-11 Безопасность и визуальные компоненты	com.tencent.soter.soterserver	Биометрическая авторизация	keep	keep	true	Биометрическая авторизация Tencent Soter. Вход по отпечатку и подтверждение платежей могут стать недоступны.
-11 Безопасность и визуальные компоненты	com.android.systemui.overlay.fingerprint.anim.ccyh	Анимация отпечатка пальца	disable	keep	true	Ресурсы анимации отпечатка. Возможны сбои отображения сканера на экране блокировки.
-11 Безопасность и визуальные компоненты	com.android.systemui.overlay.fingerprint.anim.jslz	Анимация отпечатка пальца	disable	keep	true	Вариант анимации сканера. Может исчезнуть выбранный эффект распознавания отпечатка.
-11 Безопасность и визуальные компоненты	com.android.systemui.overlay.fingerprint.anim.xklc	Анимация отпечатка пальца	disable	keep	true	Эффект сканера отпечатка. Возможны ошибки интерфейса при разблокировке.
-12 Файлы, браузер и Google	com.oplus.android.overlay.modules.documentsui	Надстройка системного выбора файлов	keep	keep	true	Надстройка системного выбора документов. Возможны ошибки открытия и прикрепления файлов.
-12 Файлы, браузер и Google	com.google.android.apps.nbu.files	Файловый менеджер Google; нужен другой менеджер	uninstall	keep	false	Отдельный файловый менеджер Files by Google. Удаление убирает его интерфейс, очистку и управление файлами; штатный менеджер ColorOS должен оставаться доступным.
-12 Файлы, браузер и Google	com.google.android.onetimeinitializer	Первоначальная настройка Google	keep	keep	true	Первоначальная настройка приложений Google. Возможны сбои при настройке аккаунта и восстановлении приложений.
-12 Файлы, браузер и Google	com.google.android.as	Android System Intelligence; умные функции	disable	keep	false	Android System Intelligence. Может обслуживать умные подсказки, распознавание и другие контекстные функции; отключение может убрать часть этих возможностей.
-12 Файлы, браузер и Google	com.google.android.as.oss	Private Compute Services	disable	keep	false	Private Compute Services — вспомогательные сервисы для вычислений Android. Отключение может изменить связанные интеллектуальные функции; это не обычный рекламный модуль.
-12 Файлы, браузер и Google	com.heytap.browser	Браузер OPPO; нужен другой браузер	uninstall	keep	false	Браузер OPPO. Удаление убирает его интерфейс и локальные данные могут стать недоступны; для ссылок нужен другой браузер, WebView не удаляется.
-13 Рабочий стол и Google Discover	com.google.android.googlequicksearchbox	Google Discover, поиск и Ассистент; отключение убирает эти функции, может влиять на голосовой поиск	disable	keep	false	Приложение Google: лента Discover, голосовой и обычный поиск, Ассистент. Отключение может убрать ленту и голосовой поиск; Google Play и Карты — отдельные пакеты. Ранее отключение удалось.
-'@
-$script:catalog = @($catalogText | ConvertFrom-Csv -Delimiter "`t")
+foreach($module in @('compatibility.ps1','feedback.ps1')){
+    . ([scriptblock]::Create([IO.File]::ReadAllText((Join-Path $script:base $module),[Text.Encoding]::UTF8)))
+}
+Read-Profiles $script:base
 function Read-UadDatabase([string]$path) {
     # Android package IDs are case-sensitive. Windows PowerShell ConvertFrom-Json
     # cannot represent object keys that differ only in case.
@@ -153,11 +36,8 @@ if($script:uad.Count -lt 100){throw 'Incomplete UAD reference database'}
 $script:lookup = [hashtable]::new([StringComparer]::Ordinal)
 $script:actions = [hashtable]::new([StringComparer]::Ordinal)
 foreach ($c in $script:catalog) { $script:lookup[$c.Package] = $c; $script:actions[$c.Package] = 'Оставить' }
-$script:groups = @($script:catalog | Select-Object -ExpandProperty Group -Unique)
-$script:inventoryStep = 2 + $script:groups.Count
-$script:reviewStep = $script:inventoryStep + 1
-$script:desktopStep = $script:reviewStep + 1
-$script:finishStep = $script:desktopStep + 1
+$script:level='Диагностическая'
+Update-Pages
 $script:labels = @{'uninstall'='Удалить'; 'disable'='Отключить'; 'keep'='Оставить'}
 function Log([string]$s) {
     try { Add-Content -LiteralPath $script:log -Value ('{0} {1}' -f (Get-Date -Format s),$s) -Encoding UTF8 -ErrorAction Stop }
@@ -174,7 +54,7 @@ function Record-Failure([string]$package,[string]$action,[string]$command,$r,$be
     } catch { $script:logWarning='Не удалось записать JSONL. '+$_.Exception.Message }
     Log ('FAILURE '+($f | ConvertTo-Json -Depth 6 -Compress))
 }
-function Msg([string]$s,[string]$title='Reno5 • Мастер очистки') { [void][System.Windows.Forms.MessageBox]::Show($script:form,$s,$title,'OK','Information') }
+function Msg([string]$s,[string]$title='OPPO Cleaner') { [void][System.Windows.Forms.MessageBox]::Show($script:form,$s,$title,'OK','Information') }
 function Confirm([string]$s) { return ([System.Windows.Forms.MessageBox]::Show($script:form,$s,'Подтверждение','YesNo','Warning',[System.Windows.Forms.MessageBoxDefaultButton]::Button2) -eq 'Yes') }
 function Find-Adb {
     $path=Join-Path $script:base 'adb.exe'
@@ -250,31 +130,6 @@ function Connected-Serial {
     if($lines[0] -cnotmatch '^([A-Za-z0-9_.:-]+)\s+device\s*$'){throw 'Устройство не готово для обычного подключения ADB.'}
     return $Matches[1]
 }
-function Scan {
-    $script:eligible=$false; $script:serial=$null; $script:info=$null
-    $script:serial=Connected-Serial
-    if($script:planSerial -cne $script:serial){
-        foreach($c in $script:catalog){$script:actions[$c.Package]='Оставить'}
-        $script:batchErrors=@(); $script:result=''; $script:journal=$null
-        $script:backupPath=$null; $script:planSerial=$script:serial
-    }
-    $model=Read-Phone @('shell','getprop','ro.product.model'); $android=Read-Phone @('shell','getprop','ro.build.version.release')
-    $rom=Read-Phone @('shell','getprop','ro.build.version.oplusrom'); if (-not $rom) {$rom=Read-Phone @('shell','getprop','ro.build.version.opporom')}
-    $user=Read-Phone @('shell','am','get-current-user'); $boot=Read-Phone @('shell','getprop','sys.boot_completed')
-    if ($boot -ne '1') { throw 'Телефон ещё загружается. Разблокируйте экран и повторите обнаружение.' }
-    $script:info=[pscustomobject]@{Model=$model; Android=$android; ROM=$rom; User=$user}
-    if ($user -ne '0') { throw 'Поддерживается только основной пользователь Android (0). Изменений нет.' }
-    Read-Inventory
-    $script:eligible=($model -eq 'CPH2159' -and $android -eq '13' -and $rom -match '^V?13(\.|$)')
-    Log ('SCAN '+$model+' Android '+$android+' ColorOS '+$rom+' packages '+$script:installed.Count+' profile allowed '+$script:eligible)
-}
-function Assert-Device {
-    if (-not $script:eligible) { throw 'Профиль очистки доступен только для CPH2159 / Android 13 / ColorOS 13, пользователь 0.' }
-    if ((Connected-Serial) -cne $script:serial -or (Read-Phone @('shell','getprop','sys.boot_completed')) -ne '1'){throw 'Устройство изменилось или перезапускается. Повторите диагностику.'}
-    if ((Read-Phone @('shell','getprop','ro.product.model')) -ne $script:info.Model -or (Read-Phone @('shell','am','get-current-user')) -ne '0' -or (Read-Phone @('shell','getprop','ro.build.version.release')) -ne '13') { throw 'Устройство или активный пользователь изменились. Выполните диагностику снова.' }
-    $rom=Read-Phone @('shell','getprop','ro.build.version.oplusrom'); if (-not $rom) {$rom=Read-Phone @('shell','getprop','ro.build.version.opporom')}
-    if ($rom -ne $script:info.ROM) { throw 'Версия прошивки изменилась. Повторите диагностику.' }
-}
 function User-State([string]$pkg) {
     $s=Read-Phone @('shell','dumpsys','package',$pkg)
     $block=[regex]::Match($s,'(?ms)^[ \t]*Package \['+[regex]::Escape($pkg)+'\].*?(?=^[ \t]*Package \[|\z)')
@@ -297,7 +152,7 @@ function Save-Journal($j,[string]$file) {
 }
 function State-Label([string]$p) { if ($script:installed -cnotcontains $p) { return 'Нет у user 0' }; if ($script:disabled -ccontains $p) { return 'Отключён' }; return 'Установлен' }
 function Action-Allowed([string]$pkg,[string]$action) {
-    if (-not $script:lookup.ContainsKey($pkg)) { return $false }
+    if (-not $script:lookup.ContainsKey($pkg) -or !(Profile-Allows $pkg $action)) { return $false }
     if (-not $script:eligible -or $action -notin @('Удалить','Отключить') -or $script:installed -cnotcontains $pkg -or $pkg -eq $script:launcherPackage) { return $false }
     if ($action -eq 'Удалить' -and $script:system -cnotcontains $pkg) { return $false }
     return $true
@@ -314,7 +169,7 @@ function Apply-Plan([switch]$RetryFailed) {
     if ($todo.Count -eq 0) { $script:result='Нет выбранных доступных операций.'; return }
     $script:journal=Join-Path $script:store ('restore-'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff')+'-'+[guid]::NewGuid().ToString('N').Substring(0,6)+'.json')
     $script:result='Очистка не завершена. Путь журнала восстановления — '+$script:journal
-    $j=[pscustomobject]@{Version=1; Model=$script:info.Model; ROM=$script:info.ROM; Serial=$script:serial; User=0; Entries=@()}
+    $j=[pscustomobject]@{Version=1; Scope=$script:scope; Model=$script:info.Model; ROM=$script:info.ROM; Serial=$script:serial; User=0; Entries=@()}
     Save-Journal $j $script:journal
     $removed=0; $disabledCount=0; $skip=0; $fail=0; $done=0
     foreach ($c in $todo) {
@@ -324,7 +179,14 @@ function Apply-Plan([switch]$RetryFailed) {
         $entry=$null; $r=$null; $before=$null; $after=$null
         $tokens=if($act -eq 'Удалить'){@('shell','pm','uninstall','-k','--user','0',$pkg)}else{@('shell','pm','disable-user','--user','0',$pkg)}
         $command='adb '+($tokens -join ' ')
-        try { $before=User-State $pkg } catch {
+        try {
+            $activeLauncher=Get-Home
+            if(!(Action-Allowed $pkg $act) -or !$activeLauncher -or $activeLauncher -ceq $pkg){throw 'Пакет больше недоступен для изменения.'}
+            foreach($dependent in $script:vendor.dependencies.$pkg){
+                if((Packages @($dependent)) -ccontains $dependent){throw 'Установлено зависимое приложение.'}
+            }
+            $before=User-State $pkg
+        } catch {
             $fail++
             Record-Failure $pkg $act $command $script:lastAdb $null $null $_.Exception.Message
             $script:batchErrors+= $script:lastFailure
@@ -371,20 +233,24 @@ function Apply-Plan([switch]$RetryFailed) {
     $script:result="Очистка завершена. Проверено: $done. Удалено: $removed; отключено: $disabledCount; пропущено: $skip; ошибок: $fail."
     $script:result+="  Журнал отката: "+$script:journal
     Log $script:result
-    Read-Inventory
+    Read-Inventory; Update-Pages
 }
 
 function Assert-Journal($j) {
-    if($j -isnot [pscustomobject] -or $j.Version -ne 1 -or $j.Serial -isnot [string] -or
+    if($j -isnot [pscustomobject] -or ($j.Version -isnot [int] -and $j.Version -isnot [long]) -or $j.Version -ne 1 -or
+       ($j.User -isnot [int] -and $j.User -isnot [long]) -or $j.Model -isnot [string] -or $j.ROM -isnot [string] -or $j.Serial -isnot [string] -or
        $j.Serial -cne $script:serial -or $j.Model -cne $script:info.Model -or
        $null -eq $j.User -or $j.User -ne 0 -or $j.ROM -cne $script:info.ROM){
         throw 'Файл относится к другому телефону, пользователю или версии ColorOS.'
     }
+    if($j.PSObject.Properties['Scope']){
+        if($j.Scope -isnot [string] -or !$j.Scope -or $j.Scope -cne $script:scope){throw 'Другая сборка или регион прошивки.'}
+    }elseif(!$script:policy.legacy){throw 'Журнал старой версии доступен только для исходного профиля.'}
     if($j.Entries -isnot [array] -or $j.Entries.Count -gt 117){throw 'Неверный список служб.'}
     $seen=[hashtable]::new([StringComparer]::Ordinal)
     foreach($e in $j.Entries){
         $pkg=[string]$e.Package
-        if($e.Package -isnot [string] -or -not $script:lookup.ContainsKey($pkg) -or $seen.ContainsKey($pkg) -or
+        if($e.Action -isnot [string] -or $e.Status -isnot [string] -or $e.Package -isnot [string] -or -not $script:lookup.ContainsKey($pkg) -or $seen.ContainsKey($pkg) -or
            ($e.BeforeEnabled -isnot [int] -and $e.BeforeEnabled -isnot [long]) -or $e.BeforeEnabled -notin @(0,1,2,3,4) -or
            $e.BeforeInstalled -isnot [bool] -or -not $e.BeforeInstalled -or $e.Action -notin @('Удалить','Отключить') -or
            $e.Status -notin @('pending','uncertain','failed','ok','restoring','restored')){throw 'Некорректная запись или неизвестный пакет.'}
@@ -399,7 +265,7 @@ function Read-Journal([string]$path){
 }
 function Get-RecoveryPlan([string]$sourceFile=''){
     $byPackage=[hashtable]::new([StringComparer]::Ordinal)
-    $skipped=0
+    $skipped=0; $blocked=0
     $files=if($sourceFile){Get-Item -LiteralPath $sourceFile -ErrorAction Stop}else{
         Get-ChildItem -LiteralPath $script:store -Filter 'restore-*.json' -File | Sort-Object Name
     }
@@ -413,6 +279,7 @@ function Get-RecoveryPlan([string]$sourceFile=''){
         }
         foreach($e in $j.Entries){
             $pkg=$e.Package
+            if(!(Profile-Allows $pkg $e.Action -restore)){$blocked++;continue}
             if($e.Status -eq 'restored'){$byPackage.Remove($pkg); continue}
             if($e.Status -eq 'failed' -and $e.VerifiedChange -ne $true){continue}
             $original=[int]$e.BeforeEnabled
@@ -435,7 +302,7 @@ function Get-RecoveryPlan([string]$sourceFile=''){
         if($entry.Action -eq 'Отключить' -and $script:installed -ccontains $pkg -and $script:disabled -ccontains $pkg){$entry}
         if($entry.Action -eq 'Удалить' -and $script:installed -cnotcontains $pkg){$entry}
     })
-    return [pscustomobject]@{Version=1; Model=$script:info.Model; ROM=$script:info.ROM; Serial=$script:serial; User=0; Entries=$entries; SkippedFiles=$skipped}
+    return [pscustomobject]@{Version=1; Scope=$script:scope; Model=$script:info.Model; ROM=$script:info.ROM; Serial=$script:serial; User=0; Entries=$entries; SkippedFiles=$skipped; Blocked=$blocked}
 }
 function Save-RecoveryBackup($plan){
     Assert-Journal $plan
@@ -460,7 +327,7 @@ function Restore-Entries($plan,[string[]]$selected) {
     $entries=@($plan.Entries | Where-Object {$selected -ccontains $_.Package -and $_.Status -ne 'restored'})
     if($entries.Count -ne $selected.Count){throw 'Список выбранных служб не совпадает с журналом.'}
     $ok=0; $failed=0
-    $receipt=[pscustomobject]@{Version=1; Model=$plan.Model; ROM=$plan.ROM; Serial=$plan.Serial; User=0; Entries=@()}
+    $receipt=[pscustomobject]@{Version=1; Scope=$script:scope; Model=$plan.Model; ROM=$plan.ROM; Serial=$plan.Serial; User=0; Entries=@()}
     $receiptPath=Join-Path $script:store ('restore-'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff')+'-'+[guid]::NewGuid().ToString('N').Substring(0,6)+'-returned.json')
     $script:result='Восстановление не завершено.'
     $script:batchErrors=@()
@@ -470,8 +337,10 @@ function Restore-Entries($plan,[string[]]$selected) {
         Status ('Восстановление: '+$pkg)
         $before=$null; $s=$null; $critical=$false
         try {
+            if(!(Profile-Allows $pkg $e.Action -restore) -or ($e.Action -eq 'Отключить' -and $e.BeforeEnabled -notin @(0,1))){throw 'Профиль не разрешает это изменение.'}
             $before=User-State $pkg; $s=$before
-            if($pkg -ceq $script:launcherPackage){throw 'Активный лаунчер пропущен.'}
+            $activeLauncher=Get-Home
+            if(!$activeLauncher -or $pkg -ceq $script:launcherPackage -or $activeLauncher -ceq $pkg){throw 'Активный лаунчер пропущен.'}
             if($e.Status -ne 'restoring' -and $e.Action -eq 'Удалить' -and $before.Installed -and $before.Enabled -ne [int]$e.BeforeEnabled){
                 throw 'Пакет уже установлен и его состояние отличается от сохранённого. Изменение пропущено.'
             }
@@ -510,11 +379,11 @@ function Restore-Entries($plan,[string[]]$selected) {
     $script:result="Восстановлено/уже в исходном состоянии: $ok. Ошибок: $failed. Данные приложений не гарантируются."
     if($failed){$script:result+=' Для повтора откройте «Восстановить службы».'}
     Log $script:result
-    Read-Inventory
+    Read-Inventory; Update-Pages
 }
 # -------------------------- UI --------------------------
 $script:form=New-Object System.Windows.Forms.Form
-$script:form.Text='OPPO Cleaner • Мастер очистки ColorOS v1.4'; $screen=[Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+$script:form.Text='OPPO Cleaner • Мастер очистки ColorOS v1.6'; $screen=[Windows.Forms.Screen]::PrimaryScreen.WorkingArea
 $script:form.AutoScaleMode='Dpi'; $script:form.AutoScaleDimensions=[Drawing.SizeF]::new(96,96)
 $script:form.MinimumSize=[Drawing.Size]::new([Math]::Min(850,$screen.Width),[Math]::Min(590,$screen.Height))
 $script:form.Size=[Drawing.Size]::new([Math]::Min(1380,$screen.Width),[Math]::Min(820,$screen.Height))
@@ -661,6 +530,7 @@ function Show-RecoveryPicker($plan,[string]$origin){
         $caption.Dock='Top'; $caption.Height=72; $caption.AutoEllipsis=$true
         $caption.Text="$origin  •  Служб в списке — $($plan.Entries.Count)`r`nОтметьте только те службы, которые хотите вернуть. Остальные останутся без изменений."
         if(!$plan.Entries.Count){$caption.Text="$origin`r`nНет подходящих изменений. Если журналы потеряны, откройте сохранённый файл."}
+        if($plan.Blocked){$caption.Text+="`r`nЗаписей вне разрешений текущего профиля — $($plan.Blocked)."}
         if($plan.SkippedFiles){$caption.Text+="`r`nПропущено чужих или повреждённых журналов — $($plan.SkippedFiles)."}
         $table=New-Grid $window
         $check=[Windows.Forms.DataGridViewCheckBoxColumn]::new()
@@ -787,6 +657,7 @@ function Show-Finish {
         if($script:backupPath){
             $backup="Создан файл восстановления. Служб в файле — $($plan.Entries.Count).`r`n$script:backupPath`r`n`r`nВ нём записано, что вы изменили и как службы работали до очистки. Нажмите «Сохранить копию…» и сохраните файл в надёжном месте. Файл содержит серийный номер телефона. Не публикуйте его."
         }else{$backup='Нет изменений служб, требующих восстановления по локальным журналам. Новый файл не создан.'}
+        if($plan.Blocked){$backup+="`r`nЗаписей вне разрешений текущего профиля — $($plan.Blocked)."}
         if($plan.SkippedFiles){$backup+="`r`nПропущено журналов другого устройства, версии системы или повреждённых файлов — $($plan.SkippedFiles)."}
     }catch{
         $script:backupPath=$null
@@ -854,7 +725,7 @@ function Send-HelpPrompt([string]$prompt) {
 function Open-ErrorHelp($failure) {
     if(-not $failure){Msg 'Ошибок в текущем сеансе пока нет.';return}
     $json=Public-Failure $failure | ConvertTo-Json -Depth 4 -Compress
-    Send-HelpPrompt ("Помоги диагностировать ошибку OPPO Cleaner на Windows через ADB. Целевой профиль OPPO CPH2159, Android 13, ColorOS 13. Объясни возможную причину и предложи одну проверку без изменений. Не обходи защиту системы. Обезличенные сведения`r`n"+$json)
+    Send-HelpPrompt ("Помоги диагностировать ошибку OPPO Cleaner на Windows через ADB. Совместимость — $script:level. Объясни возможную причину и предложи одну проверку без изменений. Не обходи защиту системы. Обезличенные сведения`r`n"+$json)
 }
 function Show-ErrorHelp([string]$message) {
     $f=$script:lastFailure
@@ -867,7 +738,7 @@ function Open-AllErrorHelp {
     if($script:errors.Count -eq 0){Msg 'Ошибок нет.';return}
     $items=@($script:errors | ForEach-Object {Public-Failure $_})
     $json=ConvertTo-Json -InputObject $items -Depth 4 -Compress
-    Send-HelpPrompt ("Разбери все ошибки OPPO Cleaner на Windows через ADB. Профиль OPPO CPH2159, Android 13, ColorOS 13. Сгруппируй по причинам и предложи безопасные обратимые решения. Не обходи ограничения ColorOS и защиту системы. Не повторяй неудачные команды без обоснования.`r`n"+$json)
+    Send-HelpPrompt ("Разбери все ошибки OPPO Cleaner на Windows через ADB. Совместимость — $script:level. Сгруппируй по причинам и предложи безопасные обратимые решения. Не обходи ограничения ColorOS и защиту системы. Не повторяй неудачные команды без обоснования.`r`n"+$json)
 }
 function Open-ErrorList {
     if($script:errors.Count -eq 0){Msg 'Ошибок в текущем сеансе пока нет. Предыдущие журналы доступны по кнопке «Журналы».';return}
@@ -899,8 +770,8 @@ function Run-Plan([switch]$RetryFailed){
 }
 function Open-Help {
     Commit-Grid
-    $ctx='Телефон OPPO Reno5 4G CPH2159, профиль Android 13 / ColorOS 13. Работаю на Windows через ADB. Нужны стабильные GPS, связь, камера, уведомления и системная безопасность. Не предлагай root, разблокировку загрузчика, отключение защиты или массовое удаление неизвестных пакетов.'
-    if($script:info){$ctx+=' Совпадение с профилем подтверждено: '+$script:eligible+'.'}
+    $ctx='Мастер OPPO Cleaner. Работаю на Windows через ADB. Нужны стабильные GPS, связь, камера, уведомления и системная безопасность. Не предлагай root, разблокировку загрузчика, отключение защиты или массовое удаление неизвестных пакетов.'
+    if($script:info){$ctx+=' Совместимость — '+$script:level+'. '+$script:deviceProfile.name+' '+$script:deviceProfile.id}
     $ask=''
     if($script:step -eq 0){$ask='Объясни по одному шагу, как включить отладку USB, подключить кабель и разрешить ADB. Не предлагай скачивать другие программы.'}
     elseif($script:step -eq 1){$ask='Помоги разобраться с обнаружением ADB: device, unauthorized, offline, проверкой модели и версии. Дай одну диагностическую команду за раз, без изменения системы.'}
@@ -919,6 +790,7 @@ $nav.Controls.Add((Button 'Помощь ChatGPT' {try{Open-Help}catch{Msg $_.Exc
 $nav.Controls.Add((Button 'Восстановить службы' {Restore-Dialog} 190))
 $nav.Controls.Add((Button 'Журналы' {Open-Logs} 110))
 $nav.Controls.Add((Button 'Ошибки / ChatGPT' {Open-ErrorList} 175))
+$nav.Controls.Add((Button 'Обратная связь' {try{Show-Feedback}catch{if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){throw};Msg $_.Exception.Message}} 165))
 $script:form.KeyPreview=$true
 $script:form.Add_KeyDown({param($sender,$e)
     if($script:busy){return}
@@ -939,22 +811,23 @@ function Show-Page {
             $null=Add-Readout $t; $bar=Add-TopBar; $bar.Controls.Add((Button 'Лицензии' {Start-Process explorer.exe -ArgumentList ('"'+(Join-Path $script:base 'third-party')+'"')} 150)); $a=if($script:adb){'встроен, отдельная установка не нужна'}else{'повреждён комплект, перезапустите мастер'}; $null=Add-Text ('ADB: '+$a) 50
         } elseif($script:step -eq 1){
             $script:title.Text='Обнаружение и диагностика'
-            $s=if($script:info){"Модель: $($script:info.Model)`r`nAndroid: $($script:info.Android)`r`nColorOS: $($script:info.ROM)`r`nПользователь: $($script:info.User)`r`nУстановлено: $($script:installed.Count)`r`nОтключено: $($script:disabled.Count)`r`nСистемных: $($script:system.Count)`r`nСторонних: $($script:third.Count)`r`nЛаунчер: $script:launcherPackage`r`nПрофиль разрешён: $script:eligible"}else{'Подключите телефон и нажмите «Найти телефон». До диагностики изменения недоступны.'}
-            $null=Add-Readout $s; $bar=Add-TopBar; $bar.Controls.Add((Button 'Найти телефон' {Busy {try {Scan} finally {Show-Page}; Status 'Диагностика завершена. Изменений нет.'}} 160)); $bar.Controls.Add((Button 'Наш профиль' {if($script:eligible){Recommend; Msg 'Рекомендации выставлены во всех блоках. Ничего ещё не изменено.'}} 150)); $null=Add-Text 'Проверяется CPH2159, Android 13, ColorOS 13, основной пользователь 0. Другие модели не изменяются. «Наш профиль» заполняет выбор рекомендациями; можно пройти каждый блок самостоятельно.' 70
-            $script:next.Enabled=($null -ne $script:info -and $script:eligible)
+            $region=if($script:info.Region){$script:info.Region}else{'не определён'}
+            $s=if($script:info){"Производитель — $($script:info.Manufacturer)  $($script:deviceProfile.name)`r`nМодель: $($script:info.Model)`r`nAndroid: $($script:info.Android)`r`nColorOS: $($script:info.ROM)`r`nПользователь: $($script:info.User)`r`nУстановлено: $($script:installed.Count)`r`nОтключено: $($script:disabled.Count)`r`nСистемных: $($script:system.Count)`r`nСторонних: $($script:third.Count)`r`nЛаунчер: $script:launcherPackage`r`nРегион прошивки — $region`r`nСовместимость — $script:level"}else{'Подключите телефон и нажмите «Найти телефон». До диагностики изменения недоступны.'}
+            $null=Add-Readout $s; $bar=Add-TopBar; $bar.Controls.Add((Button 'Найти телефон' {Busy {try {Scan} finally {Show-Page}; Status 'Диагностика завершена. Изменений нет.'}} 160)); $bar.Controls.Add((Button 'Наш профиль' {if($script:eligible){Recommend; Msg 'Рекомендации выставлены во всех блоках. Ничего ещё не изменено.'}} 150)); $null=Add-Text 'Мастер подбирает профиль по производителю, модели и прошивке. В режиме диагностики доступен только просмотр. Недоступные действия отмечены серым.' 70
+            $script:next.Enabled=($null -ne $script:info)
         } elseif($script:step -ge 2 -and $script:step -lt $script:inventoryStep){
             $group=$script:groups[$script:step-2]; $script:title.Text=$group.Substring(3)
             $g=New-Grid; $script:grid=$g; Column $g 'Package' 'Пакет' 265; Column $g 'Description' 'Описание' 175; Column $g 'Detail' 'Подробное описание / последствия' 350 $true; Column $g 'State' 'Состояние' 102
             $c=New-Object System.Windows.Forms.DataGridViewComboBoxColumn; $c.Name='Action'; $c.HeaderText='Действие'; $c.Width=130; [void]$c.Items.AddRange([object[]]@('Оставить','Отключить','Удалить')); [void]$g.Columns.Add($c)
             Column $g 'Rec' 'Рекомендация' 145
-            foreach($item in @($script:catalog | Where-Object {$_.Group -eq $group})){
-                $p=$item.Package; $locked=($script:installed -cnotcontains $p -or $p -eq $script:launcherPackage)
+            foreach($item in @($script:catalog | Where-Object {$_.Group -eq $group -and $script:installed -ccontains $_.Package})){
+                $p=$item.Package; $locked=!(Action-Allowed $p 'Отключить')
                 $rec=$script:labels[$item.Recommendation]; if($item.Warn -eq 'true'){$rec+=' (риск)'}; if($script:uad.ContainsKey($p)){$rec+=' / UAD: '+[string]$script:uad[$p].removal}
                 if($item.Recommendation -eq 'uninstall' -and $script:system -cnotcontains $p -and $script:installed -ccontains $p){$rec='Оставить (не системный)'}
-                if($locked){$script:actions[$p]='Оставить'}
+                if($locked){$script:actions[$p]='Оставить'; $rec='Только просмотр'}
                 $idx=$g.Rows.Add([object[]]@($p,$item.Description,$item.Detail,(State-Label $p),$script:actions[$p],$rec)); $row=$g.Rows[$idx]
                 if($locked){$row.Cells['Action'].ReadOnly=$true;$row.DefaultCellStyle.ForeColor=[System.Drawing.Color]::DimGray}
-                elseif($script:system -cnotcontains $p){$cell=$row.Cells['Action']; if($cell.Value -eq 'Удалить'){$cell.Value='Оставить'}; $cell.Items.Clear(); [void]$cell.Items.AddRange([object[]]@('Оставить','Отключить'))}
+                elseif(!(Action-Allowed $p 'Удалить')){$cell=$row.Cells['Action']; if($cell.Value -eq 'Удалить'){$cell.Value='Оставить'}; $cell.Items.Clear(); [void]$cell.Items.AddRange([object[]]@('Оставить','Отключить'))}
             }
             # Attach after population so rebuilding a page never prompts again.
             $g.Add_CellValueChanged({param($sender,$eventArgs)
@@ -963,11 +836,12 @@ function Show-Page {
             })
             $bar=Add-TopBar; $bar.Controls.Add((Button 'По рекомендациям' {Commit-Grid; Recommend ($script:groups[$script:step-2]); Show-Page} 185)); $bar.Controls.Add((Button 'Оставить весь блок' {Commit-Grid; $gr=$script:groups[$script:step-2]; foreach($x in $script:catalog){if($x.Group -eq $gr){$script:actions[$x.Package]='Оставить'}}; Show-Page} 190)); $null=Add-Text 'Выбери действие в выпадающем списке. Для пакетов с пометкой «риск» появится предупреждение. «Далее» сохраняет выбор, но не меняет телефон. Назначение закрытых служб может зависеть от прошивки.' 64
         } elseif($script:step -eq $script:inventoryStep){
-            $script:title.Text='Оставшиеся приложения'
+            $script:title.Text='Установленные приложения'
+            if(!$script:eligible){$script:next.Text='Закрыть'}
             $g=New-Grid; $script:grid=$g; Column $g 'Package' 'Идентификатор пакета' 320; Column $g 'Type' 'Тип' 150; Column $g 'State' 'Состояние' 130; Column $g 'UAD' 'База UAD-NG (справочно)' 450 $true
             $search=New-Object System.Windows.Forms.TextBox; $search.Width=290; $search.Margin=New-Object System.Windows.Forms.Padding(5,10,5,0)
             $script:search=$search; Fill-Inventory
-            $search.Add_TextChanged({Fill-Inventory}); $bar=Add-TopBar; $bar.Controls.Add($search); $bar.Controls.Add((Button 'Инфо на телефоне' {if($script:grid.CurrentRow){$p=[string]$script:grid.CurrentRow.Cells['Package'].Value; if($p -match '^[A-Za-z0-9_.]+$'){Busy {Assert-Device; $null=Read-Phone @('shell','am','start','-a','android.settings.APPLICATION_DETAILS_SETTINGS','-d',('package:'+$p))}}}} 190)); $bar.Controls.Add((Button 'Экспорт / журналы' {Open-Logs} 180)); $null=Add-Text 'Поиск по идентификатору. Неизвестные пакеты мастер не удаляет автоматически. Для сторонних игр и приложений открой сведения на телефоне и используй штатное удаление. Серый ярлык может вообще не иметь установленного пакета.' 74
+            $search.Add_TextChanged({Fill-Inventory}); $bar=Add-TopBar; $bar.Controls.Add($search); $bar.Controls.Add((Button 'Инфо на телефоне' {if(!$script:eligible){Msg 'Доступен только просмотр.';return}; if($script:grid.CurrentRow){$p=[string]$script:grid.CurrentRow.Cells['Package'].Value; if($p -match '^[A-Za-z0-9_.]+$'){Busy {Assert-Device; $null=Read-Phone @('shell','am','start','-a','android.settings.APPLICATION_DETAILS_SETTINGS','-d',('package:'+$p))}}}} 190)); $bar.Controls.Add((Button 'Экспорт / журналы' {Open-Logs} 180)); $null=Add-Text 'Поиск по идентификатору. Неизвестные пакеты мастер не удаляет автоматически. Для сторонних игр и приложений открой сведения на телефоне и используй штатное удаление. Серый ярлык может вообще не иметь установленного пакета.' 74
         } elseif($script:step -eq $script:reviewStep){
             $script:title.Text='Проверка плана и применение'; $g=New-Grid; Column $g 'Package' 'Пакет' 330 $true; Column $g 'Action' 'Действие' 150; Column $g 'State' 'Состояние' 160
             $rem=0;$dis=0
@@ -975,28 +849,29 @@ function Show-Page {
             $bar=Add-TopBar; $bar.Controls.Add((Button 'Применить план' {if(Confirm 'Выполнить выбранные операции для user 0? Удаление системных пакетов может нарушить работу ColorOS; сохранение данных не гарантировано. Журнал будет записан до каждой операции.'){Run-Plan}} 180)); $bar.Controls.Add((Button 'Выгрузить план' {$out=@($script:catalog | ForEach-Object {[pscustomobject]@{Package=$_.Package; Action=$script:actions[$_.Package]; Recommendation=$script:labels[$_.Recommendation]}}); $out | Export-Csv -LiteralPath (Join-Path $script:store 'plan.csv') -NoTypeInformation -Encoding UTF8; Open-Logs} 165)); $null=Add-Text ("Удалить: $rem  |  Отключить: $dis. Остальные не изменяются. `r`nУдаление только для user 0, с -k (попытка сохранить данные). Необратимые последствия и потеря функций возможны. Нажатие «Далее» без применения пропускает очистку.`r`n"+$script:result) 100
         } elseif($script:step -eq $script:desktopStep){
             $script:title.Text='Очистка рабочего стола'
-            $t="1. В блоке 02 можно отключить магазин OPPO. Для Discover сначала отключите ленту в настройках Google. Действие в блоке 13 затронет также поиск и Ассистента.`r`n2. Зажмите пустое место на рабочем столе → настройки главного экрана. Отключите рекомендации, добавление новых значков и поиск свайпом, если эти переключатели доступны.`r`n3. Если серые значки остались, попробуйте убрать ярлыки через меню рабочего стола. Удаление папки может лишь разложить значки по страницам.`r`n4. В настройках приложений откройте системный лаунчер → память → очистить кеш. Не путайте с очисткой данных.`r`n5. Крайний вариант — сброс данных лаунчера. Он удалит раскладку, папки, виджеты и настройки главного экрана. Установленные приложения не удалятся. Серые значки могут вернуться из шаблона ColorOS. Результат на конкретной прошивке не гарантирован.`r`n`r`nОпределённый HOME: $script:launcherPackage. Не отключайте и не удаляйте лаунчер."
+            $t="1. Если профиль позволяет, магазин OPPO можно отключить в блоке 02. Для Discover сначала отключите ленту в настройках Google. Отключение приложения Google затронет также поиск и Ассистента.`r`n2. Зажмите пустое место на рабочем столе → настройки главного экрана. Отключите рекомендации, добавление новых значков и поиск свайпом, если эти переключатели доступны.`r`n3. Если серые значки остались, попробуйте убрать ярлыки через меню рабочего стола. Удаление папки может лишь разложить значки по страницам.`r`n4. В настройках приложений откройте системный лаунчер → память → очистить кеш. Не путайте с очисткой данных.`r`n5. Крайний вариант — сброс данных лаунчера. Он удалит раскладку, папки, виджеты и настройки главного экрана. Установленные приложения не удалятся. Серые значки могут вернуться из шаблона ColorOS. Результат на конкретной прошивке не гарантирован.`r`n`r`nОпределённый HOME: $script:launcherPackage. Не отключайте и не удаляйте лаунчер."
             $null=Add-Readout $t; $bar=Add-TopBar
             $bar.Controls.Add((Button 'Настройки HOME' {Busy {Assert-Device; $null=Read-Phone @('shell','am','start','-a','android.settings.HOME_SETTINGS')}} 165))
             $bar.Controls.Add((Button 'Сведения лаунчера' {Busy {Assert-Device; $p=Get-Home; if($p -notmatch '^[A-Za-z0-9_.]+$'){throw 'Лаунчер не определён.'}; $null=Read-Phone @('shell','am','start','-a','android.settings.APPLICATION_DETAILS_SETTINGS','-d',('package:'+$p))}} 185))
-            $bar.Controls.Add((Button 'Сбросить раскладку' {if(Confirm 'Сбросить ВСЕ данные системного лаунчера? Раскладка, папки и виджеты будут потеряны. Этот шаг не входит в журнал отката.'){Busy {Assert-Device; $p=Get-Home; if($p -cne $script:launcherPackage -or $p -cnotin @('com.android.launcher','com.oplus.launcher','com.coloros.launcher') -or $script:system -cnotcontains $p){throw 'Не подтверждён штатный лаунчер OPPO. Сброс не выполнен.'}; Log ('CONFIRMED LAUNCHER RESET '+$p); $r=Read-Phone @('shell','pm','clear','--user','0',$p); Log ('LAUNCHER CLEAR '+$p+' '+$r); if($r -notmatch '(?m)^Success\s*$' -or (Get-Home) -cne $p -or -not (User-State $p).Installed){throw ('Сброс не подтверждён: '+$r)}; Msg 'Данные лаунчера сброшены. Исчезновение рекламных значков не гарантируется.'}}} 190))
+            if($script:policy.reset){$bar.Controls.Add((Button 'Сбросить раскладку' {if(Confirm 'Сбросить ВСЕ данные системного лаунчера? Раскладка, папки и виджеты будут потеряны. Этот шаг не входит в журнал отката.'){Busy {Assert-Device; $p=Get-Home; if(!$script:policy.reset -or $p -cne $script:launcherPackage -or $p -cnotin $script:vendor.launchers -or $script:system -cnotcontains $p){throw 'Не подтверждён штатный лаунчер OPPO. Сброс не выполнен.'}; Log ('CONFIRMED LAUNCHER RESET '+$p); $r=Read-Phone @('shell','pm','clear','--user','0',$p); Log ('LAUNCHER CLEAR '+$p+' '+$r); if($r -notmatch '(?m)^Success\s*$' -or (Get-Home) -cne $p -or -not (User-State $p).Installed){throw ('Сброс не подтверждён: '+$r)}; Msg 'Данные лаунчера сброшены. Исчезновение рекламных значков не гарантируется.'}}} 190))}
         } else {
             Show-Finish
         }
         if(-not $script:busy -and -not $script:gridError){Status 'Готово. Изменения только после подтверждения.'}
     } finally {$script:body.ResumeLayout($true);$script:form.ResumeLayout($true)}
 }
-Log 'START OPPO Cleaner v1.4'; Show-Page
+Log 'START OPPO Cleaner v1.6'; Show-Page
 if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){
     # Render every page with synthetic inventory only; never run device commands.
     try {
         if($env:GITHUB_ACTIONS -ne 'true'){$previousClip=[Windows.Forms.Clipboard]::GetDataObject()}
         if(-not $script:adb -or $script:uad.Count -lt 100){throw 'Missing embedded resources'}
-        $script:info=[pscustomobject]@{Model='CPH2159';Android='13';ROM='V13.0.0';User='0'}
-        $script:eligible=$true
+        $script:info=[pscustomobject]@{Model='CPH2159';Android='13';ROM='V13.0.0';User='0';Manufacturer='OPPO';Brand='OPPO';Region='RU';Build='test'}
+        Select-Profile $script:info
         $script:installed=@($script:catalog | ForEach-Object {$_.Package})
         $script:system=@($script:installed); $script:third=@(); $script:disabled=@()
         $script:launcherPackage='com.android.launcher'
+        Update-Pages
         Recommend
         if(@($script:actions.Values | Where-Object {$_ -eq 'Отключить'}).Count -ne 9){throw 'Unexpected automatic profile'}
         if($env:GITHUB_ACTIONS -eq 'true'){$script:form.Show()}
@@ -1010,7 +885,7 @@ if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){
                 $script:form.PerformLayout()
                 [Windows.Forms.Application]::DoEvents()
                 if($script:gridError){throw $script:gridError}
-                if(-not $script:title.Text -or -not $script:next.Visible -or $script:nav.Controls[2].Text -ne 'Помощь ChatGPT'){throw "Missing navigation $i"}
+                if($script:nav.Controls[6].Text -ne 'Обратная связь' -or -not $script:nav.Controls[6].Visible -or -not $script:title.Text -or -not $script:next.Visible -or $script:nav.Controls[2].Text -ne 'Помощь ChatGPT'){throw "Missing navigation $i"}
                 $fill=@($script:body.Controls | Where-Object {$_.Dock -eq 'Fill'})
                 if($fill.Count -ne 1 -or $fill[0].Height -lt 70){throw "No usable content on page $i"}
                 foreach($control in $script:body.Controls){
@@ -1025,7 +900,8 @@ if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){
                         $pkg=$row.Cells['Package'].Value
                         if($script:lookup[$pkg].Warn -eq 'true'){
                             $cell=$row.Cells['Action']
-                            if($cell.ReadOnly -or $cell.Value -ne 'Оставить' -or -not $cell.Items.Contains('Удалить') -or -not $cell.Items.Contains('Отключить')){throw "Manual choice unavailable for $pkg"}
+                            if($cell.Value -ne 'Оставить' -or $cell.ReadOnly -eq (Profile-Allows $pkg 'Отключить')){throw "Incorrect risk policy for $pkg"}
+                            if(!$cell.ReadOnly -and (!$cell.Items.Contains('Удалить') -or !$cell.Items.Contains('Отключить'))){throw "Missing choices for $pkg"}
                             $warned++
                         }
                         $seen++
@@ -1036,22 +912,25 @@ if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){
                 if($script:testUrl -cne 'https://chatgpt.com/' -or [Windows.Forms.Clipboard]::GetText().Length -lt 100){throw "Help failed on page $i"}
             }
         }
+        $script:nav.Controls[6].PerformClick()
+        if(!$script:previewTested){throw 'Feedback not tested'}
+        Write-Output 'PASS: feedback on all pages, multiple stages, 10000 characters, preview without network'
         if($seen -ne 234){throw 'Incomplete package coverage'}
         if($warned -ne 102 -or $script:warningCount){throw 'Expected 51 manual-only warnings at each size and no automatic prompts'}
-        $script:step=2+[array]::IndexOf($script:groups,$script:lookup['com.oplus.locationproxy'].Group)
+        $script:step=2+[array]::IndexOf($script:groups,$script:lookup['com.nearme.instant.platform'].Group)
         Show-Page
-        $testRow=$script:grid.Rows | Where-Object {$_.Cells['Package'].Value -ceq 'com.oplus.locationproxy'}
+        $testRow=$script:grid.Rows | Where-Object {$_.Cells['Package'].Value -ceq 'com.nearme.instant.platform'}
         $testCell=$testRow.Cells['Action']
         $script:warningAnswer=$false; $testCell.Value='Отключить'
-        if($script:warningCount -ne 1 -or $testCell.Value -ne 'Оставить' -or $script:actions['com.oplus.locationproxy'] -ne 'Оставить'){throw 'Warning cancellation failed'}
+        if($script:warningCount -ne 1 -or $testCell.Value -ne 'Оставить' -or $script:actions['com.nearme.instant.platform'] -ne 'Оставить'){throw 'Warning cancellation failed'}
         $script:warningAnswer=$true; $testCell.Value='Отключить'
-        if($script:warningCount -ne 2 -or $script:actions['com.oplus.locationproxy'] -ne 'Отключить'){throw 'Warning confirmation failed'}
+        if($script:warningCount -ne 2 -or $script:actions['com.nearme.instant.platform'] -ne 'Отключить'){throw 'Warning confirmation failed'}
         $testCell.Value='Удалить'
         $script:next.PerformClick(); $script:back.PerformClick()
-        if($script:warningCount -ne 3 -or $script:actions['com.oplus.locationproxy'] -ne 'Удалить'){throw 'Changed action or page navigation failed'}
+        if($script:warningCount -ne 3 -or $script:actions['com.nearme.instant.platform'] -ne 'Удалить'){throw 'Changed action or page navigation failed'}
         Recommend
-        if($script:actions['com.oplus.locationproxy'] -ne 'Оставить'){throw 'High-risk action entered recommended plan'}
-        Write-Output 'PASS: 51 editable warning rows, actual No/Yes dialog clicks, disable, uninstall, navigation and profile reset'
+        if($script:actions['com.nearme.instant.platform'] -ne 'Оставить'){throw 'High-risk action entered recommended plan'}
+        Write-Output 'PASS: 51 risk rows under profile policy, actual No/Yes dialog clicks, disable, uninstall, navigation and profile reset'
         $script:step=2; Show-Page
         $script:grid.Rows[0].Cells['Action'].Value='Оставить'
         $script:next.PerformClick(); $script:back.PerformClick()
@@ -1063,7 +942,7 @@ if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){
         $script:serial='SMOKE-DEVICE'
         $script:disabled=@('com.facebook.appmanager')
         $script:installed=@($script:installed | Where-Object {$_ -ne 'com.netflix.mediaclient'})
-        $sample=[pscustomobject]@{Version=1; Model=$script:info.Model; ROM=$script:info.ROM; Serial=$script:serial; User=0; Entries=@(
+        $sample=[pscustomobject]@{Version=1; Scope=$script:scope; Model=$script:info.Model; ROM=$script:info.ROM; Serial=$script:serial; User=0; Entries=@(
             [pscustomobject]@{Package='com.facebook.appmanager'; Action='Отключить'; BeforeInstalled=$true; BeforeEnabled=0; Status='ok'}
             [pscustomobject]@{Package='com.netflix.mediaclient'; Action='Удалить'; BeforeInstalled=$true; BeforeEnabled=1; Status='ok'}
         )}

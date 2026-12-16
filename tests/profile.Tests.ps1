@@ -13,8 +13,10 @@ function Confirm-Package($item,[string]$action){
     return $script:answer
 }
 $script:prompted=@()
-$script:catalog=@(($source -split '\r?\n' | Where-Object {$_ -match '^(Group\tPackage\t|\d\d .+\t)'}) | ConvertFrom-Csv -Delimiter ([char]9))
+. (Join-Path $PSScriptRoot '..\payload\compatibility.ps1')
+Read-Profiles (Join-Path $PSScriptRoot '..\payload')
 if($script:catalog.Count -ne 117){throw 'Incomplete profile'}
+$script:maker='OPPO'; $script:brand='OPPO'; $script:region='RU'; $script:firmware='build1'
 $script:labels=@{disable='Отключить';keep='Оставить';uninstall='Удалить'}
 $script:lookup=[hashtable]::new([StringComparer]::Ordinal)
 $script:actions=[hashtable]::new([StringComparer]::Ordinal)
@@ -39,12 +41,17 @@ function Invoke-Adb([string[]]$Tokens){
         $cmd=$Tokens[2..($Tokens.Length-1)] -join ' '
         $pkg=$Tokens[-1]
         switch -Regex ($cmd){
+            '^shell getprop ro.product.manufacturer$' {$value=$script:maker;break}
+            '^shell getprop ro.product.brand$' {$value=$script:brand;break}
+            '^shell getprop ro.build.display.id$' {$value=$script:firmware;break}
+            '^shell getprop ro.vendor.oplus.regionmark$' {$value=$script:region;break}
             '^shell getprop ro.product.model$' {$value=$script:model;break}
             '^shell getprop ro.build.version.release$' {$value=$script:androidVersion;break}
             '^shell getprop ro.build.version.oplusrom$' {$value=$script:romVersion;break}
             '^shell getprop sys.boot_completed$' {$value='1';break}
             '^shell am get-current-user$' {$value=$script:androidUser;break}
             '^shell cmd package resolve-activity ' {$value='com.android.launcher/.Launcher';break}
+            '^shell pm list packages --user 0 com\.' {if($script:phoneState.ContainsKey($pkg)){$value='package:'+$pkg};break}
             '^shell pm list packages --user 0( -[sd3])?$' {
                 $value=($script:phoneState.Keys | Where-Object {
                     $script:phoneState[$_] -ge 0 -and $pkg -ne '-3' -and ($pkg -ne '-d' -or $script:phoneState[$_] -ge 2)
@@ -88,21 +95,21 @@ try{
     Recommend
     $script:actions['com.netflix.mediaclient']='Удалить'
     $script:answer=$false
-    Set-PlanAction 'com.oplus.locationproxy' 'Отключить'
-    if($script:prompted.Count -ne 1 -or $script:actions['com.oplus.locationproxy'] -ne 'Оставить'){throw 'Declined action remained in plan'}
+    Set-PlanAction 'com.nearme.instant.platform' 'Отключить'
+    if($script:prompted.Count -ne 1 -or $script:actions['com.nearme.instant.platform'] -ne 'Оставить'){throw 'Declined action remained in plan'}
     $script:actions['com.extra.unknown']='Удалить'
     $original=$script:phoneState.Clone()
     Apply-Plan
-    if($script:errors.Count -or $script:mutations -ne 10 -or $script:phoneState['com.netflix.mediaclient'] -ne -1 -or $script:phoneState['com.oplus.locationproxy'] -ne 0 -or $script:phoneState['com.extra.unknown'] -ne 0){throw "Incorrect plan. $script:result $($script:errors | ConvertTo-Json -Compress)"}
+    if($script:errors.Count -or $script:mutations -ne 10 -or $script:phoneState['com.netflix.mediaclient'] -ne -1 -or $script:phoneState['com.nearme.instant.platform'] -ne 0 -or $script:phoneState['com.extra.unknown'] -ne 0){throw "Incorrect plan. $script:result $($script:errors | ConvertTo-Json -Compress)"}
     Restore-Journal $script:journal
     if($script:errors.Count){throw ($script:errors | ConvertTo-Json -Compress)}
     foreach($key in $original.Keys){if($original[$key] -ne $script:phoneState[$key]){throw "Restore mismatch $key"}}
     $script:answer=$true
-    Set-PlanAction 'com.oplus.locationproxy' 'Отключить'
-    Set-PlanAction 'com.oplus.engineercamera' 'Удалить'
-    if($script:prompted.Count -ne 3 -or $script:mutations -ne 10){throw 'Warning or deferred application failed'}
+    Set-PlanAction 'com.nearme.instant.platform' 'Отключить'
+    Set-PlanAction 'com.heytap.browser' 'Удалить'
+    if(($script:prompted.Count -ne 2 -or $script:actions["com.heytap.browser"] -ne "Удалить") -or $script:mutations -ne 10){throw 'Warning or deferred application failed'}
     Apply-Plan
-    if($script:errors.Count -or $script:mutations -ne 12 -or $script:phoneState['com.oplus.locationproxy'] -ne 3 -or $script:phoneState['com.oplus.engineercamera'] -ne -1){throw 'Confirmed manual changes not applied'}
+    if($script:errors.Count -or $script:mutations -ne 12 -or $script:phoneState['com.nearme.instant.platform'] -ne 3 -or $script:phoneState['com.heytap.browser'] -ne -1){throw 'Confirmed manual changes not applied'}
     # Restore just one service and verify that only the other survives in local history.
     $plan=Get-RecoveryPlan
     if($plan.Entries.Count -ne 2){throw "Unexpected active entries $($plan.Entries.Count)"}
@@ -114,12 +121,19 @@ try{
     $rejected=$false
     try{Restore-Entries $plan @()}catch{$rejected=$true}
     if(!$rejected){throw 'Empty selection accepted'}
-    Restore-Entries $plan @('com.oplus.locationproxy')
-    if($script:phoneState['com.oplus.locationproxy'] -ne 0 -or $script:phoneState['com.oplus.engineercamera'] -ne -1){throw 'Selection was not isolated'}
+    Restore-Entries $plan @('com.nearme.instant.platform')
+    if($script:phoneState['com.nearme.instant.platform'] -ne 0 -or $script:phoneState['com.heytap.browser'] -ne -1){throw 'Selection was not isolated'}
     $remaining=Get-RecoveryPlan
-    if($remaining.Entries.Count -ne 1 -or $remaining.Entries[0].Package -cne 'com.oplus.engineercamera'){throw 'Incorrect remaining services'}
+    if($remaining.Entries.Count -ne 1 -or $remaining.Entries[0].Package -cne 'com.heytap.browser'){throw 'Incorrect remaining services'}
     $imported=Get-RecoveryPlan $copy
     if($imported.Entries.Count -ne 1){throw 'Restored service present in imported file'}
+    $wrong=Read-Journal $copy
+    $wrong.PSObject.Properties.Remove('Scope')
+    Assert-Journal $wrong
+    $wrong | Add-Member -NotePropertyName Scope -NotePropertyValue @()
+    $rejected=$false
+    try{Assert-Journal $wrong}catch{$rejected=$true}
+    if(!$rejected){throw 'Invalid journal scope'}
     $wrong=Read-Journal $copy
     $wrong.Serial='OTHER'
     $badPath=Join-Path $script:store 'restore-foreign.json'
@@ -137,8 +151,8 @@ try{
         [void][IO.Directory]::CreateDirectory($script:store)
         if((Get-RecoveryPlan).Entries.Count){throw 'Expected an empty local history'}
         $imported=Get-RecoveryPlan $copy
-        Restore-Entries $imported @('com.oplus.engineercamera')
-        if($script:phoneState['com.oplus.engineercamera'] -ne 0 -or (Get-RecoveryPlan $copy).Entries.Count){throw 'File-only recovery failed'}
+        Restore-Entries $imported @('com.heytap.browser')
+        if($script:phoneState['com.heytap.browser'] -ne 0 -or (Get-RecoveryPlan $copy).Entries.Count){throw 'File-only recovery failed'}
     } finally {$script:store=$baseStore}
     Write-Host 'PASS: local history, selective restore, portable backup without local logs, missing selection, foreign and malformed journals'
     Restore-Journal $script:journal
@@ -169,4 +183,38 @@ try{
     Scan
     if($script:actions['com.facebook.services'] -ne 'Оставить'){throw 'Plan followed changed device'}
     Write-Host 'PASS: simulated CPH2159 scan, unsupported profiles, 9 disables + 1 removal, disk journal, full rollback and device switch'
+    foreach($phone in $script:vendors[0].models){
+        $script:model=$phone.id; $script:androidVersion=$phone.android; $script:romVersion='V'+$phone.rom
+        Scan
+        if(!$script:eligible -or $script:level -ne 'Частичная' -or $script:info.Region -ne 'RU'){throw "Unexpected level $script:model"}
+        foreach($pkg in @('com.extra.unknown','com.oplus.locationproxy','com.oplus.engineercamera')){
+            if((Action-Allowed $pkg 'Отключить') -or (Profile-Allows $pkg 'Удалить' -restore)){throw "Unsafe operation $pkg"}
+        }
+        if($phone.policy -eq 'limited'){
+            if(!(Action-Allowed $chain 'Отключить') -or (Action-Allowed $chain 'Удалить') -or $script:policy.reset){throw 'Limited policy escaped'}
+        }
+    }
+    $script:installed+= 'com.facebook.katana'
+    if(Action-Allowed $chain 'Отключить'){throw 'Missing dependency guard'}
+    $script:installed=@($chain);Update-Pages
+    if($script:groups.Count -ne 1){throw 'Expected one package group'}
+    $script:installed=@('org.unknown');Update-Pages
+    if($script:groups.Count -or $script:visible.Count){throw 'Unexpected packages'}
+    foreach($field in @('firmware','region','brand','maker')){
+        $old=Get-Variable $field -Scope Script -ValueOnly
+        Set-Variable $field 'other' -Scope Script
+        $rejected=$false
+        try{Assert-Device}catch{$rejected=$true}
+        if(!$rejected){throw "Changed $field accepted"}
+        Set-Variable $field $old -Scope Script
+    }
+    Scan
+    Set-PlanAction $chain 'Отключить'
+    Apply-Plan
+    if($script:phoneState[$chain] -ne 3){throw 'Limited disable failed'}
+    Restore-Journal $script:journal
+    if($script:phoneState[$chain] -ne 1){throw 'Limited restore failed'}
+    $script:brand='other';Scan
+    if($script:eligible -or $script:finishStep -ne 2){throw 'Unknown manufacturer allowed'}
+    Write-Host 'PASS: multi-model policies, dynamic groups, critical packages, dependencies, limited rollback and changed firmware'
 } finally {Remove-Item -LiteralPath $script:store -Recurse -Force}

@@ -1,0 +1,13 @@
+name = "oppo-cleaner-feedback"
+main = "index.mjs"
+compatibility_date = "2025-06-01"
+workers_dev = true
+preview_urls = false
+
+[[durable_objects.bindings]]
+name = "GATE"
+class_name = "FeedbackGate"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["FeedbackGate"]

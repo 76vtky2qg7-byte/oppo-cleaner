@@ -5,7 +5,8 @@ $ast=[System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$token
 if($parseErrors.Count){throw ($parseErrors | Out-String)}
 function Require($condition,[string]$message){if(-not $condition){throw $message}}
 $source=Get-Content -LiteralPath $path -Raw -Encoding UTF8
-$rows=@($source -split '\r?\n' | Where-Object {$_ -match '^\d{2} .+\t[\w.]+\t'})
+$catalogText=Get-Content (Join-Path $PSScriptRoot '..\payload\profiles\catalog.tsv') -Raw -Encoding UTF8
+$rows=@($catalogText -split '\r?\n' | Where-Object {$_ -match '^\d{2} .+\t[\w.]+\t'})
 $packages=@($rows | ForEach-Object {($_ -split '\t')[1]})
 Require ($rows.Count -eq 117) 'Unexpected catalog size'
 Require (@($packages | Select-Object -Unique).Count -eq 117) 'Duplicate package'
@@ -28,6 +29,10 @@ foreach($name in @('Read-UadDatabase','Adb-Failed','Apply-Plan','Assert-Journal'
     Invoke-Expression $fn.Extent.Text
 }
 function Assert-Device {}
+function Get-Home {return 'com.android.launcher'}
+function Profile-Allows($pkg,$action,[switch]$restore){return $true}
+function Update-Pages {}
+$script:scope='mock'
 function Read-Inventory {}
 function Status([string]$s){}
 function Action-Allowed([string]$pkg,[string]$action){return $action -ne 'Оставить'}
