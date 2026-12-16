@@ -42,6 +42,9 @@ function Send-Feedback([string]$json){
     Add-Type -AssemblyName System.Net.Http
     $handler=[Net.Http.HttpClientHandler]::new()
     $handler.AllowAutoRedirect=$false; $handler.UseCookies=$false
+    return Invoke-FeedbackRequest $handler $json
+}
+function Invoke-FeedbackRequest($handler,[string]$json){
     $client=[Net.Http.HttpClient]::new($handler)
     $client.Timeout=[timespan]::FromSeconds(20); $client.MaxResponseContentBufferSize=4096
     try{

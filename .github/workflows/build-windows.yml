@@ -33,7 +33,7 @@ jobs:
         shell: bash
         run: |
           node --test worker/index.test.mjs
-          npx --yes wrangler@4 deploy --dry-run --config worker/wrangler.toml --outdir ../worker-build
+          npx --yes wrangler@4.174.0 deploy --dry-run --config worker/wrangler.toml --outdir ../worker-build
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64

@@ -214,6 +214,13 @@ try{
     if($script:phoneState[$chain] -ne 3){throw 'Limited disable failed'}
     Restore-Journal $script:journal
     if($script:phoneState[$chain] -ne 1){throw 'Limited restore failed'}
+    $candidate=$script:deviceProfile
+    $candidate | Add-Member -NotePropertyMembers @{verified=$true;regions=@('RU');builds=@('build1');evidence='synthetic test only'}
+    Select-Profile $script:info
+    if($script:level -ne 'Полная'){throw 'Exact tested firmware failed'}
+    $script:info.Region='XX'
+    Select-Profile $script:info
+    if($script:eligible){throw 'Region mismatch'}
     $script:brand='other';Scan
     if($script:eligible -or $script:finishStep -ne 2){throw 'Unknown manufacturer allowed'}
     Write-Host 'PASS: multi-model policies, dynamic groups, critical packages, dependencies, limited rollback and changed firmware'

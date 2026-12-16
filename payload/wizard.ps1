@@ -969,6 +969,17 @@ if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){
         if($copied.Length -lt 10000 -or $copied -match 'SECRET' -or $copied -notmatch '"Attempt":117' -or $script:testUrl -cne 'https://chatgpt.com/'){throw 'Invalid aggregate clipboard content'}
         Write-Output ('PASS: private clipboard, '+$copied.Length+' characters, 117 errors, clean ChatGPT URL')
         Write-Output ('PASS: GUI construction, '+($script:finishStep+1)+' pages, UAD records '+$script:uad.Count)
+        $limited=$script:vendors[0].models | Where-Object {$_.policy -eq 'limited'} | Select-Object -First 1
+        $script:info.Model=$limited.id; $script:info.Android=$limited.android; $script:info.ROM='V'+$limited.rom
+        $script:installed=@('com.facebook.services','org.example.unknown')
+        $script:step=1; Select-Profile $script:info; Update-Pages
+        if($script:groups.Count -ne 1 -or !$script:eligible){throw 'Dynamic group missing'}
+        $script:step=2; Show-Page
+        if($script:grid.Rows.Count -ne 1 -or $script:grid.Rows[0].Cells['Action'].Items.Contains('Удалить')){throw 'Partial profile allows removal'}
+        $script:info.Model='CPH0000'; Select-Profile $script:info; Update-Pages
+        $script:step=2; Show-Page
+        if($script:finishStep -ne 2 -or $script:grid.Columns.Contains('Action') -or $script:eligible){throw 'Diagnostic page is writable'}
+        Write-Output 'PASS: partial and diagnostic pages, single installed group, read-only inventory'
     } finally {
         $script:form.Dispose()
         if($env:GITHUB_ACTIONS -ne 'true'){

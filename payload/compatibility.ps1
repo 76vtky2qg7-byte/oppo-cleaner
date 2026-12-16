@@ -1,12 +1,13 @@
 ﻿function Read-Profiles([string]$base){
     $dir=Join-Path $base 'profiles'
     $script:catalog=@(Import-Csv -LiteralPath (Join-Path $dir 'catalog.tsv') -Delimiter ([char]9) -Encoding UTF8)
-    $script:vendors=@(Get-ChildItem -LiteralPath $dir -Filter '*.json' -File | ForEach-Object {
-        $v=[IO.File]::ReadAllText($_.FullName) | ConvertFrom-Json
+    $script:vendors=@(Get-Content -LiteralPath (Join-Path $dir 'vendors.txt') -Encoding UTF8 | ForEach-Object {
+        if($_ -cnotmatch '^[a-z0-9_-]+\.json$'){throw 'Неверное имя базы профилей.'}
+        $v=[IO.File]::ReadAllText((Join-Path $dir $_)) | ConvertFrom-Json
         foreach($m in $v.models){
             $policy=$v.policies.($m.policy)
             if(!$policy -or !$m.id -or !$m.android -or !$m.rom){throw 'Неполная запись модели.'}
-            foreach($id in $policy.disable){if($script:catalog.Package -cnotcontains $id){throw "Неизвестный пакет в профиле $id"}}
+            foreach($id in @($policy.disable)+@($policy.restoreOnly | Where-Object {$_})){if($script:catalog.Package -cnotcontains $id){throw "Неизвестный пакет в профиле $id"}}
         }
         $v
     })
@@ -47,7 +48,7 @@ function Select-Profile($device){
     $script:deviceProfile=$matchesFound[0]
     $script:policy=$script:vendor.policies.($script:deviceProfile.policy)
     $script:eligible=$true; $script:level='Частичная'
-    if($script:deviceProfile.verified -eq $true -and $script:deviceProfile.evidence -and $script:deviceProfile.builds -ccontains $device.Build -and $script:deviceProfile.regions -ccontains $device.Region){$script:level='Полная'}
+    if($script:deviceProfile.verified -is [bool] -and $script:deviceProfile.verified -and $script:deviceProfile.evidence -and $script:deviceProfile.builds -ccontains $device.Build -and $script:deviceProfile.regions -ccontains $device.Region){$script:level='Полная'}
 }
 function Profile-Allows([string]$pkg,[string]$action,[switch]$restore){
     if(!$script:eligible -or !$script:policy -or ($script:policy.disable -cnotcontains $pkg -and !($restore -and $script:policy.restoreOnly -ccontains $pkg)) -or
@@ -55,7 +56,7 @@ function Profile-Allows([string]$pkg,[string]$action,[switch]$restore){
     if($action -eq 'Удалить' -and !$script:policy.remove){return $false}
     foreach($x in $script:vendor.exceptions){
         if($x.package -ceq $pkg -and (!$x.model -or $x.model -ceq $script:info.Model) -and
-           (!$x.region -or $x.region -ceq $script:info.Region) -and (!$x.build -or $x.build -ceq $script:info.Build)){return $false}
+           (!$x.region -or !$script:info.Region -or $x.region -ceq $script:info.Region) -and (!$x.build -or $x.build -ceq $script:info.Build)){return $false}
     }
     if(!$restore){
         foreach($dependent in $script:vendor.dependencies.$pkg){
