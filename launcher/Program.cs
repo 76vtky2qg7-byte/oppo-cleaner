@@ -35,22 +35,24 @@ internal static class Program
                     string database = Path.Combine(home, "uad_lists.json");
                     if (!File.Exists(adb) || !File.Exists(script) || !File.Exists(database))
                         throw new IOException("Неполный встроенный комплект.");
+                    string adbVersion = "";
                     if (test)
                     {
                         var check = Run(adb, "version", home, false, false);
                         if (check.Item1 != 0 || !check.Item2.Contains("Android Debug Bridge"))
                             throw new IOException("ADB version failed: " + check.Item2);
+                        adbVersion = check.Item2;
                     }
                     string powershell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
                     // EncodedCommand avoids Windows command-line quoting ambiguities.
-                    string payload = "$ErrorActionPreference='Stop'; try { & ([scriptblock]::Create([IO.File]::ReadAllText((Join-Path $env:OPPO_CLEANER_HOME 'wizard.ps1'),[Text.Encoding]::UTF8))) } catch { [Console]::Error.WriteLine($_.ToString()); exit 1 }";
+                    string payload = "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); $ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop'; try { & ([scriptblock]::Create([IO.File]::ReadAllText((Join-Path $env:OPPO_CLEANER_HOME 'wizard.ps1'),[Text.Encoding]::UTF8))) } catch { [Console]::Error.WriteLine($_.ToString() + [Environment]::NewLine + $_.ScriptStackTrace); exit 1 }";
                     string command = "-NoLogo -NoProfile -STA -EncodedCommand " + Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(payload));
                     var result = Run(powershell, command, home, true, test);
                     if (result.Item1 != 0) throw new IOException("Мастер завершился с ошибкой:\n" + result.Item2);
                     if (test)
                     {
                         if (!result.Item2.Contains("PASS: GUI construction")) throw new IOException("GUI smoke test did not finish:\n" + result.Item2);
-                        File.WriteAllText(Path.Combine(Path.GetTempPath(),"oppo-cleaner-selftest-ok.txt"),result.Item2);
+                        File.WriteAllText(Path.Combine(Path.GetTempPath(),"oppo-cleaner-selftest-ok.txt"),"PASS: embedded " + adbVersion + result.Item2);
                     }
                     return 0;
                 }
@@ -116,7 +118,8 @@ internal static class Program
     {
         var start = new ProcessStartInfo(file,arguments) {
             UseShellExecute=false, CreateNoWindow=true, WorkingDirectory=home,
-            RedirectStandardOutput=true, RedirectStandardError=true
+            RedirectStandardOutput=true, RedirectStandardError=true,
+            StandardOutputEncoding=System.Text.Encoding.UTF8, StandardErrorEncoding=System.Text.Encoding.UTF8
         };
         start.EnvironmentVariables["OPPO_CLEANER_HOME"]=home;
         start.EnvironmentVariables["OPPO_CLEANER_SMOKE_TEST"]=smokeTest ? "1" : "0";

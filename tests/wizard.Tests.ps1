@@ -10,10 +10,12 @@ $packages=@($rows | ForEach-Object {($_ -split '\t')[1]})
 Require ($rows.Count -eq 117) 'Unexpected catalog size'
 Require (@($packages | Select-Object -Unique).Count -eq 117) 'Duplicate package'
 Require (@($rows | ForEach-Object {($_ -split '\t')[0]} | Select-Object -Unique).Count -eq 13) 'Unexpected group count'
-foreach($p in @('com.coloros.childrenspace','com.google.android.accessibility.switchaccess','com.qualcomm.location','com.qualcomm.qti.ims')){
+foreach($p in @('com.coloros.childrenspace','com.google.android.accessibility.switchaccess','com.qualcomm.location','com.qualcomm.qti.ims','com.oplus.locationproxy','com.qti.confuridialer','com.coloros.ocs.opencapabilityservice','com.oplus.engineercamera','com.heytap.mcs','com.oplus.securitykeyboard')){
     $line=@($rows | Where-Object {($_ -split '\t')[1] -eq $p})
     Require ($line.Count -eq 1 -and ($line[0] -split '\t')[4] -eq 'keep' -and ($line[0] -split '\t')[5] -eq 'true') ('Missing safety lock: '+$p)
 }
+Require ($source -notmatch '\$script:home\b') 'Read-only HOME conflict'
+Require (@($rows | Where-Object {($_ -split "`t")[4] -eq 'uninstall'}).Count -eq 0) 'Automatic profile must be reversible'
 foreach($name in @('Read-UadDatabase','Apply-Plan','Record-Failure','Log','Save-Journal')){
     $fn=$ast.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name},$true)
     Require ($null -ne $fn) ('Function missing: '+$name)
