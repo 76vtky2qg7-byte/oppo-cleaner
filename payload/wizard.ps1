@@ -134,13 +134,21 @@ Group	Package	Description	Previous	Recommendation	Locked	Detail
 13 Рабочий стол и Google Discover	com.google.android.googlequicksearchbox	Google Discover, поиск и Ассистент; отключение убирает эти функции, может влиять на голосовой поиск	disable	disable	false	Приложение Google: лента Discover, голосовой и обычный поиск, Ассистент. Отключение может убрать ленту и голосовой поиск; Google Play и Карты — отдельные пакеты. Ранее отключение удалось.
 '@
 $script:catalog = @($catalogText | ConvertFrom-Csv -Delimiter "`t")
-$script:uad=@{}
-$uadPath=Join-Path $script:base 'uad_lists.json'
-if(Test-Path -LiteralPath $uadPath){
-    try { $uadJson=Get-Content -LiteralPath $uadPath -Raw -Encoding UTF8 | ConvertFrom-Json
-        foreach($prop in $uadJson.PSObject.Properties){$script:uad[$prop.Name]=$prop.Value}
-    } catch { $script:uad=@{} }
+function Read-UadDatabase([string]$path) {
+    # Android package IDs are case-sensitive. Windows PowerShell ConvertFrom-Json
+    # cannot represent object keys that differ only in case.
+    Add-Type -AssemblyName System.Web.Extensions
+    $parser=New-Object System.Web.Script.Serialization.JavaScriptSerializer
+    $parser.MaxJsonLength=[int]::MaxValue
+    $data=$parser.DeserializeObject([IO.File]::ReadAllText($path,[Text.Encoding]::UTF8))
+    if($data -isnot [System.Collections.IDictionary]){throw 'Invalid UAD database root'}
+    $index=New-Object 'System.Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
+    foreach($key in $data.Keys){$index.Add([string]$key,$data[$key])}
+    return ,$index
 }
+$uadPath=Join-Path $script:base 'uad_lists.json'
+$script:uad=Read-UadDatabase $uadPath
+if($script:uad.Count -lt 100){throw 'Incomplete UAD reference database'}
 $script:lookup = @{}
 $script:actions = @{}
 foreach ($c in $script:catalog) { $script:lookup[$c.Package] = $c; $script:actions[$c.Package] = 'Оставить' }
