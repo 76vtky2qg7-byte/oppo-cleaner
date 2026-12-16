@@ -1,6 +1,7 @@
 ﻿$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
+if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){[Windows.Forms.Application]::SetUnhandledExceptionMode('ThrowException')}
 [System.Windows.Forms.Application]::EnableVisualStyles()
 $script:base = if($env:OPPO_CLEANER_HOME){$env:OPPO_CLEANER_HOME}elseif($env:RENO5_WIZARD){Split-Path -Parent $env:RENO5_WIZARD}else{$PSScriptRoot}
 $script:store = if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){Join-Path ([IO.Path]::GetTempPath()) ('OPPOCleaner-smoke-'+[guid]::NewGuid().ToString('N'))}else{Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Reno5Wizard'}
@@ -415,22 +416,25 @@ function Restore-Journal([string]$path) {
 }
 # -------------------------- UI --------------------------
 $script:form=New-Object System.Windows.Forms.Form
-$script:form.Text='OPPO Cleaner • Мастер очистки ColorOS v1.2'; $script:form.Size=New-Object System.Drawing.Size(1380,820); $script:form.MinimumSize=New-Object System.Drawing.Size(900,620)
+$script:form.Text='OPPO Cleaner • Мастер очистки ColorOS v1.3'; $screen=[Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+$script:form.AutoScaleMode='Dpi'; $script:form.AutoScaleDimensions=[Drawing.SizeF]::new(96,96)
+$script:form.MinimumSize=[Drawing.Size]::new([Math]::Min(850,$screen.Width),[Math]::Min(590,$screen.Height))
+$script:form.Size=[Drawing.Size]::new([Math]::Min(1380,$screen.Width),[Math]::Min(820,$screen.Height))
 $script:form.StartPosition='CenterScreen'; $script:form.Font=New-Object System.Drawing.Font('Segoe UI',10); $script:form.BackColor=[System.Drawing.Color]::FromArgb(245,247,250)
 $layout=New-Object System.Windows.Forms.TableLayoutPanel; $layout.Dock='Fill'; $layout.ColumnCount=1; $layout.RowCount=4
 [void]$layout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle('Absolute',96)))
 [void]$layout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle('Percent',100)))
 [void]$layout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle('Absolute',30)))
-[void]$layout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle('Absolute',62)))
+[void]$layout.RowStyles.Add((New-Object System.Windows.Forms.RowStyle('AutoSize')))
 $script:form.Controls.Add($layout)
 $head=New-Object System.Windows.Forms.Panel; $head.Dock='Fill'; $head.BackColor=[System.Drawing.Color]::FromArgb(25,43,65); $layout.Controls.Add($head,0,0)
 $script:kicker=New-Object System.Windows.Forms.Label; $script:kicker.Location=New-Object System.Drawing.Point(20,10); $script:kicker.Size=New-Object System.Drawing.Size(1050,24); $script:kicker.ForeColor=[System.Drawing.Color]::FromArgb(180,203,224); $head.Controls.Add($script:kicker)
 $script:title=New-Object System.Windows.Forms.Label; $script:title.Location=New-Object System.Drawing.Point(20,36); $script:title.Size=New-Object System.Drawing.Size(1050,44); $script:title.Font=New-Object System.Drawing.Font('Segoe UI',20,[System.Drawing.FontStyle]::Bold); $script:title.ForeColor=[System.Drawing.Color]::White; $head.Controls.Add($script:title)
 $script:body=New-Object System.Windows.Forms.Panel; $script:body.Dock='Fill'; $script:body.Padding=New-Object System.Windows.Forms.Padding(16,10,16,10); $layout.Controls.Add($script:body,0,1)
 $script:status=New-Object System.Windows.Forms.Label; $script:status.Dock='Fill'; $script:status.Padding=New-Object System.Windows.Forms.Padding(16,4,0,0); $script:status.ForeColor=[System.Drawing.Color]::FromArgb(60,79,97); $layout.Controls.Add($script:status,0,2)
-$script:nav=New-Object System.Windows.Forms.FlowLayoutPanel; $nav=$script:nav; $nav.Dock='Fill'; $nav.Padding=New-Object System.Windows.Forms.Padding(10,8,8,5); $nav.WrapContents=$false; $nav.AutoScroll=$true; $layout.Controls.Add($nav,0,3)
+$script:nav=New-Object System.Windows.Forms.FlowLayoutPanel; $nav=$script:nav; $nav.Dock='Fill'; $nav.Padding=New-Object System.Windows.Forms.Padding(10,8,8,5); $nav.WrapContents=$true; $nav.AutoSize=$true; $nav.AutoSizeMode='GrowAndShrink'; $layout.Controls.Add($nav,0,3)
 function Button([string]$text,[scriptblock]$onClick,[int]$width=150) {
-    $b=New-Object System.Windows.Forms.Button; $b.Text=$text; $b.Width=$width; $b.Height=36; $b.Margin=New-Object System.Windows.Forms.Padding(5,3,5,3); $b.FlatStyle='System'; $b.Add_Click($onClick); return $b
+    $b=New-Object System.Windows.Forms.Button; $b.Text=$text; $b.MinimumSize=[Drawing.Size]::new($width,36); $b.AutoSize=$true; $b.AutoSizeMode='GrowAndShrink'; $b.Margin=New-Object System.Windows.Forms.Padding(5,3,5,3); $b.FlatStyle='System'; $b.Add_Click($onClick); return $b
 }
 function Status([string]$s) { $script:status.Text=$s; $script:status.Refresh() }
 function Busy([scriptblock]$work) {
@@ -449,19 +453,23 @@ function Busy([scriptblock]$work) {
     }
 }
 function Add-Text([string]$text,[int]$height=110) {
-    $l=New-Object System.Windows.Forms.Label; $l.Text=$text; $l.Dock='Top'; $l.Height=$height; $l.Padding=New-Object System.Windows.Forms.Padding(4,5,4,4); $l.ForeColor=[System.Drawing.Color]::FromArgb(30,45,62); $script:body.Controls.Add($l); $l.BringToFront(); return $l
+    $l=New-Object System.Windows.Forms.Label; $l.Text=$text; $l.Dock='Top'; $l.Height=$height; $l.AutoEllipsis=$true; $l.Padding=New-Object System.Windows.Forms.Padding(4,5,4,4); $l.ForeColor=[System.Drawing.Color]::FromArgb(30,45,62); $script:body.Controls.Add($l); $l.SendToBack(); return $l
 }
 function Add-TopBar {
-    $f=New-Object System.Windows.Forms.FlowLayoutPanel; $f.Dock='Top'; $f.Height=48; $f.WrapContents=$false; $script:body.Controls.Add($f); $f.BringToFront(); return $f
+    $f=New-Object System.Windows.Forms.FlowLayoutPanel; $f.Dock='Top'; $f.AutoSize=$true; $f.AutoSizeMode='GrowAndShrink'; $f.WrapContents=$true; $script:body.Controls.Add($f); $f.SendToBack(); return $f
 }
 function Add-Readout([string]$text) {
-    $t=New-Object System.Windows.Forms.TextBox; $t.Multiline=$true; $t.ReadOnly=$true; $t.ScrollBars='Both'; $t.WordWrap=$true; $t.Dock='Fill'; $t.BackColor=[System.Drawing.Color]::White; $t.Font=New-Object System.Drawing.Font('Segoe UI',11); $t.Text=$text; $script:body.Controls.Add($t); $t.SendToBack(); return $t
+    $t=New-Object System.Windows.Forms.TextBox; $t.Multiline=$true; $t.ReadOnly=$true; $t.ScrollBars='Both'; $t.WordWrap=$true; $t.Dock='Fill'; $t.BackColor=[System.Drawing.Color]::White; $t.Font=New-Object System.Drawing.Font('Segoe UI',11); $t.Text=$text; $script:body.Controls.Add($t); $t.BringToFront(); return $t
 }
 function New-Grid {
-    $g=New-Object System.Windows.Forms.DataGridView; $g.Dock='Fill'; $g.AllowUserToAddRows=$false; $g.AllowUserToDeleteRows=$false; $g.AllowUserToResizeRows=$false; $g.MultiSelect=$false; $g.RowHeadersVisible=$false; $g.SelectionMode='FullRowSelect'; $g.BackgroundColor=[System.Drawing.Color]::White; $g.BorderStyle='FixedSingle'; $g.AutoSizeRowsMode='AllCells'; $g.DefaultCellStyle.WrapMode='True'; $g.ColumnHeadersHeight=38; $g.AlternatingRowsDefaultCellStyle.BackColor=[System.Drawing.Color]::FromArgb(241,245,249)
-    $g.Add_DataError({param($sender,$e) $e.ThrowException=$false})
+    $g=New-Object System.Windows.Forms.DataGridView; $g.Dock='Fill'; $g.AllowUserToAddRows=$false; $g.AllowUserToDeleteRows=$false; $g.AllowUserToResizeRows=$false; $g.MultiSelect=$false; $g.RowHeadersVisible=$false; $g.SelectionMode='FullRowSelect'; $g.BackgroundColor=[System.Drawing.Color]::White; $g.BorderStyle='FixedSingle'; $g.AutoSizeRowsMode='DisplayedCells'; $g.DefaultCellStyle.WrapMode='True'; $g.ColumnHeadersHeight=38; $g.AlternatingRowsDefaultCellStyle.BackColor=[System.Drawing.Color]::FromArgb(241,245,249)
+    $g.Add_DataError({param($sender,$e)
+        $script:gridError='Ошибка таблицы. '+$e.Exception.Message
+        Log $script:gridError; Status $script:gridError
+        $e.ThrowException=($env:OPPO_CLEANER_SMOKE_TEST -eq '1')
+    })
     $g.Add_CurrentCellDirtyStateChanged({param($sender,$e) if($sender.IsCurrentCellDirty){[void]$sender.CommitEdit([System.Windows.Forms.DataGridViewDataErrorContexts]::Commit)}})
-    $script:body.Controls.Add($g); $g.SendToBack(); return $g
+    $script:body.Controls.Add($g); $g.BringToFront(); return $g
 }
 function Column($g,[string]$name,[string]$header,[int]$width,[bool]$fill=$false) {
     $c=New-Object System.Windows.Forms.DataGridViewTextBoxColumn; $c.Name=$name; $c.HeaderText=$header; $c.Width=$width; $c.ReadOnly=$true
@@ -480,6 +488,8 @@ function Recommend([string]$group='') {
 }
 function Fill-Inventory {
     if (-not $script:grid -or -not $script:search) { return }
+    $script:grid.SuspendLayout()
+    try {
     $script:grid.Rows.Clear()
     foreach ($p in ($script:installed | Sort-Object)) {
         if ($script:search.Text -and $p.IndexOf($script:search.Text,[StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
@@ -488,6 +498,7 @@ function Fill-Inventory {
         $uadText=if($script:uad.ContainsKey($p)){[string]$script:uad[$p].removal+' — '+[string]$script:uad[$p].description}else{'Нет сведений UAD'}
         [void]$script:grid.Rows.Add([object[]]@($p,$type,(State-Label $p),$uadText))
     }
+    } finally {$script:grid.ResumeLayout($true)}
 }
 function Restore-Dialog {
     Commit-Grid
@@ -496,35 +507,59 @@ function Restore-Dialog {
     if($d.ShowDialog($script:form) -eq 'OK') { $path=$d.FileName; if(Confirm 'Восстановить исходные состояния пакетов из выбранного журнала?') { $count=$script:errors.Count; Busy { Restore-Journal $path; Msg $script:result; Show-Page }; if($script:errors.Count -gt $count){Open-ErrorList} } }; $d.Dispose()
 }
 function Open-Logs { Start-Process explorer.exe -ArgumentList ('"'+$script:store+'"') }
+function Public-Failure($failure) {
+    # Never copy raw ADB output, paths, device properties or exception text.
+    $pkg=if($failure.Package -and $script:lookup.ContainsKey($failure.Package)){$failure.Package}else{''}
+    $action=if($failure.Action -in @('Удалить','Отключить','Восстановление')){$failure.Action}else{'Диагностика'}
+    $raw=$failure.Error+' '+$failure.Stdout+' '+$failure.Stderr
+    $reason=switch -Regex ($raw){
+        'unauthorized' {'unauthorized';break}
+        'offline|no devices|device .*not found' {'offline';break}
+        'SecurityException|permission denial|not allowed' {'действие запрещено системой';break}
+        'DELETE_FAILED_INTERNAL_ERROR' {'DELETE_FAILED_INTERNAL_ERROR';break}
+        'DELETE_FAILED_USER_RESTRICTED' {'DELETE_FAILED_USER_RESTRICTED';break}
+        'timeout|не ответил' {'тайм-аут';break}
+        'журнал' {'ошибка журнала';break}
+        'не подтвержд|не подтвердил' {'результат не подтверждён';break}
+        default {'требуется диагностика'}
+    }
+    $safe=[ordered]@{Stage=[int]$failure.Stage; Package=$pkg; Action=$action; Attempt=[int]$failure.Attempt; Reason=$reason}
+    if($null -ne $failure.ExitCode){$safe.ExitCode=[int]$failure.ExitCode}
+    foreach($key in @('Before','After')){
+        $state=$failure.$key
+        if($state){$safe[$key]=@{Installed=[bool]$state.Installed; Enabled=[int]$state.Enabled}}
+    }
+    return [pscustomobject]$safe
+}
 function Send-HelpPrompt([string]$prompt) {
-    if($script:serial){$prompt=$prompt.Replace($script:serial,'[серийный номер скрыт]')}
-    if($env:USERPROFILE){$prompt=$prompt.Replace($env:USERPROFILE,'[папка пользователя]')}
-    $prompt=[regex]::Replace($prompt,'[A-Za-z0-9_.:-]+(?=\t(?:device|unauthorized|offline|recovery|sideload)\b)','[серийный номер скрыт]')
-    [System.Windows.Forms.Clipboard]::SetText($prompt)
+    if($script:serial -and $script:serial.Length -ge 5){$prompt=$prompt.Replace($script:serial,'[скрыто]')}
+    [System.Windows.Forms.Clipboard]::SetDataObject($prompt,$true,10,100)
     $url='https://chatgpt.com/'
-    if($prompt.Length -le 2000){$candidate=$url+'?q='+[Uri]::EscapeDataString($prompt); if($candidate.Length -le 7000){$url=$candidate}}
+    if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){
+        if([Windows.Forms.Clipboard]::GetText() -cne $prompt){throw 'Clipboard mismatch'}
+        $script:testUrl=$url
+        return
+    }
     Start-Process $url
-    Status 'Открыт браузер; промпт в буфере. Если не подставился, вставьте Ctrl+V. Отправьте после проверки.'
+    Status 'Промпт скопирован. Вставьте его в новый чат через Ctrl+V и проверьте перед отправкой.'
 }
 function Open-ErrorHelp($failure) {
     if(-not $failure){Msg 'Ошибок в текущем сеансе пока нет.';return}
-    $json=$failure | ConvertTo-Json -Depth 6
-    $prompt="Помоги диагностировать ошибку ADB в OPPO Cleaner v1.2. Мастер сохранил состояние до изменения; отдельные ошибки не прерывают обычную очистку. Не обходи ограничения ColorOS и не отключай безопасность, экстренную связь, геолокацию или неизвестные системные службы. Объясни причину, предложи обратимое решение и не повторяй уже неудачную команду без обоснования. Дай одну диагностическую команду за раз. Ниже фактический результат (проверь, что вывод не содержит личных данных):`r`n$json"
-    Send-HelpPrompt $prompt
+    $json=Public-Failure $failure | ConvertTo-Json -Depth 4 -Compress
+    Send-HelpPrompt ("Помоги диагностировать ошибку OPPO Cleaner на Windows через ADB. Целевой профиль OPPO CPH2159, Android 13, ColorOS 13. Объясни возможную причину и предложи одну проверку без изменений. Не обходи защиту системы. Обезличенные сведения`r`n"+$json)
 }
 function Show-ErrorHelp([string]$message) {
     $f=$script:lastFailure
-    $summary="Операция остановлена. Ошибка записана в локальный журнал.`r`n`r`n$message`r`n`r`nОткрыть новый чат ChatGPT с фактической ошибкой, командой и состоянием пакета? Данные будут в черновике запроса; проверьте перед отправкой."
+    $summary="Операция остановлена. Ошибка записана в локальный журнал.`r`n`r`n$message`r`n`r`nСкопировать обезличенную сводку и открыть новый чат ChatGPT? Вставьте запрос через Ctrl+V после проверки."
     if([System.Windows.Forms.MessageBox]::Show($script:form,$summary,'Ошибка ADB / Помощь ChatGPT','YesNo','Warning') -eq 'Yes'){
         try{Open-ErrorHelp $f}catch{Msg ('Не удалось открыть браузер или скопировать промпт: '+$_.Exception.Message)}
     }
 }
 function Open-AllErrorHelp {
     if($script:errors.Count -eq 0){Msg 'Ошибок нет.';return}
-    $items=@($script:errors | Select-Object Time,Model,Android,ROM,Package,Description,Action,Command,ExitCode,Stdout,Stderr,Before,After,Attempt,Error)
-    $json=ConvertTo-Json -InputObject $items -Depth 6
-    $prompt="Разбери все ошибки OPPO Cleaner. Обычные ошибки отдельных пакетов не остановили очистку. Не обходи защиту ColorOS, родительский контроль и системную безопасность. Нужна таблица причин и безопасных обратимых решений. Не повторяй неудачные команды без обоснования. Результат: "+$script:result+[Environment]::NewLine+"Ошибки (проверь отсутствие личных данных перед отправкой):"+[Environment]::NewLine+$json
-    Send-HelpPrompt $prompt
+    $items=@($script:errors | ForEach-Object {Public-Failure $_})
+    $json=ConvertTo-Json -InputObject $items -Depth 4 -Compress
+    Send-HelpPrompt ("Разбери все ошибки OPPO Cleaner на Windows через ADB. Профиль OPPO CPH2159, Android 13, ColorOS 13. Сгруппируй по причинам и предложи безопасные обратимые решения. Не обходи ограничения ColorOS и защиту системы. Не повторяй неудачные команды без обоснования.`r`n"+$json)
 }
 function Open-ErrorList {
     if($script:errors.Count -eq 0){Msg 'Ошибок в текущем сеансе пока нет. Предыдущие журналы доступны по кнопке «Журналы».';return}
@@ -557,12 +592,12 @@ function Run-Plan([switch]$RetryFailed){
 function Open-Help {
     Commit-Grid
     $ctx='Телефон OPPO Reno5 4G CPH2159, профиль Android 13 / ColorOS 13. Работаю на Windows через ADB. Нужны стабильные GPS, связь, камера, уведомления и системная безопасность. Не предлагай root, разблокировку загрузчика, отключение защиты или массовое удаление неизвестных пакетов.'
-    if($script:info){$ctx+=' Обнаружено: '+$script:info.Model+', Android '+$script:info.Android+', ColorOS '+$script:info.ROM+'.'}
+    if($script:info){$ctx+=' Совпадение с профилем подтверждено: '+$script:eligible+'.'}
     $ask=''
     if($script:step -eq 0){$ask='Объясни по одному шагу, как включить отладку USB, подключить кабель и разрешить ADB. Не предлагай скачивать другие программы.'}
     elseif($script:step -eq 1){$ask='Помоги разобраться с обнаружением ADB: device, unauthorized, offline, проверкой модели и версии. Дай одну диагностическую команду за раз, без изменения системы.'}
     elseif($script:step -ge 2 -and $script:step -lt $script:inventoryStep){$ask='Разбери блок '+$script:groups[$script:step-2]+'. Объясни назначение пакетов и зависимости, предложи обратимые действия. Не называй неизвестные пакеты телеметрией без источника.'; if($script:grid -and $script:grid.CurrentRow){$p=[string]$script:grid.CurrentRow.Cells['Package'].Value; if($script:lookup.ContainsKey($p)){$ask+=' Выбранный пакет: '+$p+'. Описание: '+$script:lookup[$p].Description+'. Подробности: '+$script:lookup[$p].Detail+' Выбранное действие: '+$script:actions[$p]+'.'}}}
-    elseif($script:step -eq $script:inventoryStep){$ask='Помоги идентифицировать лишнее приложение по имени пакета. Объясни, как отличить установленный пакет от серого рекламного ярлыка. Не удаляй неизвестные системные службы.'; if($script:grid -and $script:grid.CurrentRow){$ask+=' Пакет: '+[string]$script:grid.CurrentRow.Cells['Package'].Value+'.'}}
+    elseif($script:step -eq $script:inventoryStep){$ask='Помоги идентифицировать лишнее приложение по имени пакета. Объясни, как отличить установленный пакет от серого рекламного ярлыка. Не удаляй неизвестные системные службы.'; if($script:grid -and $script:grid.CurrentRow){$p=[string]$script:grid.CurrentRow.Cells['Package'].Value; if($script:lookup.ContainsKey($p)){$ask+=' Пакет: '+$p+'.'}else{$ask+=' Неизвестный идентификатор скрыт.'}}}
     elseif($script:step -eq $script:reviewStep){$ask='Помоги понять ошибки pm uninstall / disable-user и проверку результата через dumpsys package User 0. Учитывай, что ColorOS может запретить операции. Не обходи защиту.'}
     elseif($script:step -eq $script:desktopStep){$ask='Как убрать серые заглушки, рекомендации, Google Discover и ненужные виджеты с рабочего стола ColorOS 13? Лаунчер не удалять. Объясни безопасные настройки и ограничения сброса лаунчера.'}
     else{$ask='Составь безопасную проверку после очистки: GPS, мобильная сеть, звонки, камера, уведомления, батарея. Объясни восстановление пакетов из журнала ADB.'}
@@ -576,8 +611,16 @@ $nav.Controls.Add((Button 'Помощь ChatGPT' {try{Open-Help}catch{Msg $_.Exc
 $nav.Controls.Add((Button 'Восстановление' {Restore-Dialog} 150))
 $nav.Controls.Add((Button 'Журналы' {Open-Logs} 110))
 $nav.Controls.Add((Button 'Ошибки / ChatGPT' {Open-ErrorList} 175))
+$script:form.KeyPreview=$true
+$script:form.Add_KeyDown({param($sender,$e)
+    if($script:busy){return}
+    if($e.KeyCode -eq 'F1'){$e.SuppressKeyPress=$true; try{Open-Help}catch{Msg $_.Exception.Message}}
+    if($e.Alt -and $e.KeyCode -eq 'Left'){$e.SuppressKeyPress=$true; $script:back.PerformClick()}
+    if($e.Alt -and $e.KeyCode -eq 'Right' -and $script:step -lt $script:finishStep){$e.SuppressKeyPress=$true; $script:next.PerformClick()}
+})
 $script:form.Add_FormClosing({param($sender,$e) if($script:busy){$e.Cancel=$true}})
 function Show-Page {
+    $script:gridError=$null
     $script:form.SuspendLayout(); $script:body.SuspendLayout()
     try {
         $script:grid=$null; $script:search=$null; while($script:body.Controls.Count -gt 0){$ctl=$script:body.Controls[0];$script:body.Controls.RemoveAt(0);$ctl.Dispose()}
@@ -619,20 +662,20 @@ function Show-Page {
             $bar=Add-TopBar; $bar.Controls.Add((Button 'Применить план' {if(Confirm 'Выполнить выбранные операции для user 0? Удаление системных пакетов может нарушить работу ColorOS; сохранение данных не гарантировано. Журнал будет записан до каждой операции.'){Run-Plan}} 180)); $bar.Controls.Add((Button 'Выгрузить план' {$out=@($script:catalog | ForEach-Object {[pscustomobject]@{Package=$_.Package; Action=$script:actions[$_.Package]; Recommendation=$script:labels[$_.Recommendation]}}); $out | Export-Csv -LiteralPath (Join-Path $script:store 'plan.csv') -NoTypeInformation -Encoding UTF8; Open-Logs} 165)); $null=Add-Text ("Удалить: $rem  |  Отключить: $dis. Остальные не изменяются. `r`nУдаление только для user 0, с -k (попытка сохранить данные). Необратимые последствия и потеря функций возможны. Нажатие «Далее» без применения пропускает очистку.`r`n"+$script:result) 100
         } elseif($script:step -eq $script:desktopStep){
             $script:title.Text='Очистка рабочего стола'
-            $t="1. Магазин OPPO и Google Discover обработаны в блоках 02 и 13, если вы выбрали эти действия.`r`n2. Зажмите пустое место на рабочем столе → настройки главного экрана. Отключите рекомендации, добавление новых значков и поиск свайпом, если эти переключатели доступны.`r`n3. Если серые значки остались, попробуйте убрать ярлыки через меню рабочего стола. Удаление папки может лишь разложить значки по страницам.`r`n4. В настройках приложений откройте системный лаунчер → память → очистить кеш. Не путайте с очисткой данных.`r`n5. Крайний вариант — сброс данных лаунчера. Он удалит раскладку, папки, виджеты и настройки главного экрана. Установленные приложения не удалятся. Серые значки могут вернуться из шаблона ColorOS. Результат на конкретной прошивке не гарантирован.`r`n`r`nОпределённый HOME: $script:launcherPackage. Не отключайте и не удаляйте лаунчер."
+            $t="1. В блоке 02 можно отключить магазин OPPO. Для Discover сначала отключите ленту в настройках Google. Действие в блоке 13 затронет также поиск и Ассистента.`r`n2. Зажмите пустое место на рабочем столе → настройки главного экрана. Отключите рекомендации, добавление новых значков и поиск свайпом, если эти переключатели доступны.`r`n3. Если серые значки остались, попробуйте убрать ярлыки через меню рабочего стола. Удаление папки может лишь разложить значки по страницам.`r`n4. В настройках приложений откройте системный лаунчер → память → очистить кеш. Не путайте с очисткой данных.`r`n5. Крайний вариант — сброс данных лаунчера. Он удалит раскладку, папки, виджеты и настройки главного экрана. Установленные приложения не удалятся. Серые значки могут вернуться из шаблона ColorOS. Результат на конкретной прошивке не гарантирован.`r`n`r`nОпределённый HOME: $script:launcherPackage. Не отключайте и не удаляйте лаунчер."
             $null=Add-Readout $t; $bar=Add-TopBar
             $bar.Controls.Add((Button 'Настройки HOME' {Busy {Assert-Device; $null=Read-Phone @('shell','am','start','-a','android.settings.HOME_SETTINGS')}} 165))
             $bar.Controls.Add((Button 'Сведения лаунчера' {Busy {Assert-Device; $p=Get-Home; if($p -notmatch '^[A-Za-z0-9_.]+$'){throw 'Лаунчер не определён.'}; $null=Read-Phone @('shell','am','start','-a','android.settings.APPLICATION_DETAILS_SETTINGS','-d',('package:'+$p))}} 185))
-            $bar.Controls.Add((Button 'Сбросить раскладку' {if(Confirm 'Сбросить ВСЕ данные системного лаунчера? Раскладка, папки и виджеты будут потеряны. Этот шаг не входит в журнал отката.'){Busy {Assert-Device; $p=Get-Home; if($p -cnotin @('com.android.launcher','com.oplus.launcher','com.coloros.launcher') -or $script:system -cnotcontains $p){throw 'Не подтверждён штатный лаунчер OPPO. Сброс не выполнен.'}; $r=Read-Phone @('shell','pm','clear','--user','0',$p); Log ('LAUNCHER CLEAR '+$p+' '+$r); if($r -notmatch '(?m)^Success\s*$'){throw ('Сброс не подтверждён: '+$r)}; Msg 'Данные лаунчера сброшены. Исчезновение рекламных значков не гарантируется.'}}} 190))
+            $bar.Controls.Add((Button 'Сбросить раскладку' {if(Confirm 'Сбросить ВСЕ данные системного лаунчера? Раскладка, папки и виджеты будут потеряны. Этот шаг не входит в журнал отката.'){Busy {Assert-Device; $p=Get-Home; if($p -cne $script:launcherPackage -or $p -cnotin @('com.android.launcher','com.oplus.launcher','com.coloros.launcher') -or $script:system -cnotcontains $p){throw 'Не подтверждён штатный лаунчер OPPO. Сброс не выполнен.'}; Log ('CONFIRMED LAUNCHER RESET '+$p); $r=Read-Phone @('shell','pm','clear','--user','0',$p); Log ('LAUNCHER CLEAR '+$p+' '+$r); if($r -notmatch '(?m)^Success\s*$' -or (Get-Home) -cne $p -or -not (User-State $p).Installed){throw ('Сброс не подтверждён: '+$r)}; Msg 'Данные лаунчера сброшены. Исчезновение рекламных значков не гарантируется.'}}} 190))
         } else {
             $script:title.Text='Завершение и восстановление'; $script:next.Text='Закрыть'
             $null=Add-Readout ("$script:result`r`n`r`nПосле очистки:`r`n• Перезагрузите телефон, если готовы.`r`n• Откройте камеру, проверьте обычные звонки, мобильную сеть и Wi-Fi.`r`n• Проверьте GPS в навигаторе и обычные уведомления; настройте разрешения и фоновую работу нужного приложения штатными средствами Android.`r`n• Не отключайте защиту, экстренные вызовы или системные обновления.`r`n• Если возникла проблема, выберите «Восстановление» и журнал нужного сеанса. Для полной последовательности нескольких сеансов восстанавливайте от последнего к первому.`r`n• После завершения и отключения кабеля выключите USB-отладку в настройках разработчика.`r`n`r`nЖурналы: $script:store`r`nМастер не устанавливает и не скачивает приложения. Проверки на реальном телефоне выполняются локально; экономия батареи не измерена.")
             $bar=Add-TopBar; $bar.Controls.Add((Button 'Перезагрузить' {if(Confirm 'Перезагрузить подключённый телефон?'){Busy {Assert-Device; $r=Phone @('reboot'); if($r.Code -ne 0){throw ($r.Out+' '+$r.Err)}; Status 'Команда перезагрузки отправлена; загрузка телефона ещё не проверена.'}}} 155)); $bar.Controls.Add((Button 'Журналы' {Open-Logs} 125))
         }
-        if(-not $script:busy){Status 'Готово. Изменения только после подтверждения.'}
+        if(-not $script:busy -and -not $script:gridError){Status 'Готово. Изменения только после подтверждения.'}
     } finally {$script:body.ResumeLayout($true);$script:form.ResumeLayout($true)}
 }
-Log 'START OPPO Cleaner v1.2'; Show-Page
+Log 'START OPPO Cleaner v1.3'; Show-Page
 if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){
     # Render every page with synthetic inventory only; never run device commands.
     try {
@@ -643,15 +686,58 @@ if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){
         $script:system=@($script:installed); $script:third=@(); $script:disabled=@()
         $script:launcherPackage='com.android.launcher'
         Recommend
-        for($i=0;$i -le $script:finishStep;$i++){
-            $script:step=$i
-            Show-Page
-            $script:form.PerformLayout()
-            if($script:step -ge 2 -and $script:step -lt $script:inventoryStep){
-                if(-not $script:grid -or $script:grid.Rows.Count -eq 0 -or -not $script:grid.Columns.Contains('Detail')){throw ('Invalid package page '+$i)}
-                Commit-Grid
+        if(@($script:actions.Values | Where-Object {$_ -eq 'Отключить'}).Count -ne 9){throw 'Unexpected automatic profile'}
+        if($env:GITHUB_ACTIONS -eq 'true'){$script:form.Show()}
+        else{$script:form.Opacity=0; $script:form.ShowInTaskbar=$false; $script:form.Show()}
+        $seen=0
+        foreach($size in @([Drawing.Size]::new(1380,820),[Drawing.Size]::new(900,620))){
+            $script:form.Size=$size
+            for($i=0;$i -le $script:finishStep;$i++){
+                $script:step=$i
+                Show-Page
+                $script:form.PerformLayout()
+                [Windows.Forms.Application]::DoEvents()
+                if($script:gridError){throw $script:gridError}
+                if(-not $script:title.Text -or -not $script:next.Visible -or $script:nav.Controls[2].Text -ne 'Помощь ChatGPT'){throw "Missing navigation $i"}
+                $fill=@($script:body.Controls | Where-Object {$_.Dock -eq 'Fill'})
+                if($fill.Count -ne 1 -or $fill[0].Height -lt 70){throw "No usable content on page $i"}
+                foreach($control in $script:body.Controls){
+                    if($control.Dock -eq 'Top' -and $fill[0].Top -lt $control.Bottom){throw "Overlapping controls on page $i"}
+                }
+                if($script:step -ge 2 -and $script:step -lt $script:inventoryStep){
+                    if(-not $script:grid -or $script:grid.Rows.Count -eq 0 -or -not $script:grid.Columns.Contains('Detail')){throw ('Invalid package page '+$i)}
+                    foreach($col in @('Package','Description','Detail','State','Action','Rec')){
+                        if(-not $script:grid.Columns.Contains($col)){throw "Missing column $col"}
+                    }
+                    foreach($row in $script:grid.Rows){
+                        $pkg=$row.Cells['Package'].Value
+                        if($script:lookup[$pkg].Locked -eq 'true' -and -not $row.Cells['Action'].ReadOnly){throw "Unlocked $pkg"}
+                        $seen++
+                    }
+                    Commit-Grid
+                }
+                Open-Help
+                if($script:testUrl -cne 'https://chatgpt.com/' -or [Windows.Forms.Clipboard]::GetText().Length -lt 100){throw "Help failed on page $i"}
             }
         }
+        if($seen -ne 234){throw 'Incomplete package coverage'}
+        $script:step=2; Show-Page
+        $script:grid.Rows[0].Cells['Action'].Value='Оставить'
+        $script:next.PerformClick(); $script:back.PerformClick()
+        if($script:step -ne 2 -or $script:grid.Rows[0].Cells['Action'].Value -ne 'Оставить' -or $script:actions['com.facebook.appmanager'] -ne 'Оставить'){throw 'Lost selection on navigation'}
+        $script:step=$script:inventoryStep; Show-Page
+        $script:search.Text='com.facebook.appmanager'
+        if($script:grid.Rows.Count -ne 1){throw 'Inventory filter failed'}
+        Write-Output 'PASS: visible layout 1380x820 + 900x620, 117 packages, six columns, locks, navigation, search and contextual help'
+        $script:errors=@(1..117 | ForEach-Object {
+            [pscustomobject]@{Package='com.facebook.appmanager';Action='Отключить';Attempt=$_;Stage=17;ExitCode=1;Stdout='SECRET DEVICE';Stderr='SecurityException C:\Users\SECRET\log';Error='SECRET@example.org';Command='adb -s SECRET';Before=@{Installed=$true;Enabled=1}}
+        })
+        Open-ErrorHelp $script:errors[0]
+        if([Windows.Forms.Clipboard]::GetText() -match 'SECRET'){throw 'Single prompt leaked data'}
+        Open-AllErrorHelp
+        $copied=[Windows.Forms.Clipboard]::GetText()
+        if($copied.Length -lt 10000 -or $copied -match 'SECRET' -or $copied -notmatch '"Attempt":117' -or $script:testUrl -cne 'https://chatgpt.com/'){throw 'Invalid aggregate clipboard content'}
+        Write-Output ('PASS: private clipboard, '+$copied.Length+' characters, 117 errors, clean ChatGPT URL')
         Write-Output ('PASS: GUI construction, '+($script:finishStep+1)+' pages, UAD records '+$script:uad.Count)
     } finally {
         $script:form.Dispose()

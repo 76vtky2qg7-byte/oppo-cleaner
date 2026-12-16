@@ -51,6 +51,7 @@ jobs:
           $db=Read-UadDatabase (Resolve-Path payload-build\uad_lists.json).Path
           $hash=(Get-FileHash payload-build\uad_lists.json -Algorithm SHA256).Hash
           Write-Host "UAD SHA256 $hash"
+          if($hash -ne 'A1815BDCADB9A08431138AF491D2BCEC83EEBD89FF4DF67318C681CA8FF44EB8'){throw 'Unexpected UAD v1.3.1 database hash'}
           if(!(Select-String -Path payload-build\third-party\UAD-LICENSE.txt -SimpleMatch 'GNU GENERAL PUBLIC LICENSE' -Quiet)){throw 'Invalid UAD license'}
           if($db.Count -ne 5399){throw 'Incomplete upstream UAD database'}
           foreach($key in @('com.qualcomm.qti.uceShimService','com.qualcomm.qti.uceshimservice')){
