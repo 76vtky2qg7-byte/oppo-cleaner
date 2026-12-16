@@ -1,0 +1,72 @@
+name: Build OPPO Cleaner for Windows
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test wizard and simulated ADB failures
+        shell: powershell
+        run: '& .\tests\wizard.Tests.ps1'
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-android-tools
+            mingw-w64-ucrt-x86_64-binutils
+      - name: Collect standalone ADB
+        shell: msys2 {0}
+        run: bash build/collect-adb.sh
+      - name: Bundle wizard and pinned UAD reference list
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          Copy-Item payload\wizard.ps1 payload-build\wizard.ps1
+          $upstream='https://raw.githubusercontent.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation/v1.3.1'
+          Invoke-WebRequest -UseBasicParsing -Uri "$upstream/resources/assets/uad_lists.json" -OutFile payload-build\uad_lists.json
+          Invoke-WebRequest -UseBasicParsing -Uri "$upstream/LICENSE" -OutFile payload-build\third-party\UAD-LICENSE.txt
+          $db=Get-Content payload-build\uad_lists.json -Raw -Encoding UTF8 | ConvertFrom-Json
+          if(@($db.PSObject.Properties).Count -lt 100){throw 'Incomplete upstream UAD database'}
+          'Source: https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation/tree/v1.3.1' | Set-Content payload-build\third-party\UAD-SOURCE.txt -Encoding UTF8
+          Get-FileHash payload-build\uad_lists.json -Algorithm SHA256 | Format-List | Out-String | Add-Content payload-build\third-party\UAD-SOURCE.txt -Encoding UTF8
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip=Join-Path $PWD 'payload.zip'
+          if(Test-Path $zip){Remove-Item $zip}
+          [IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path payload-build).Path,$zip)
+      - name: Compile single executable
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll /resource:payload.zip,payload.zip /out:dist\OPPO-Cleaner.exe launcher\Program.cs
+          if($LASTEXITCODE -ne 0){throw 'EXE compilation failed'}
+      - name: Self-test extracted ADB without external tools
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:Path="$env:SystemRoot\System32;$env:SystemRoot"
+          $p=Start-Process -FilePath (Resolve-Path dist\OPPO-Cleaner.exe).Path -ArgumentList '--self-test' -Wait -PassThru
+          if($p.ExitCode -ne 0){
+            $log=Join-Path ([IO.Path]::GetTempPath()) 'oppo-cleaner-selftest-error.txt'
+            if(Test-Path $log){Get-Content $log}
+            throw "Single-executable self-test failed: $($p.ExitCode)"
+          }
+          Get-FileHash dist\OPPO-Cleaner.exe -Algorithm SHA256 | Format-List
+      - name: Upload tested EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: OPPO-Cleaner-Windows-x64
+          path: dist/OPPO-Cleaner.exe
+          if-no-files-found: error
+          retention-days: 30
