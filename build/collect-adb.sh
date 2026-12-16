@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p payload-build/third-party/msys2-licenses
+collect() {
+  local name="$1"
+  local path="/ucrt64/bin/$name"
+  local dep
+  if [[ -f "payload-build/$name" ]]; then return; fi
+  if [[ ! -f "$path" ]]; then
+    echo "Missing required ADB binary: $path" >&2
+    exit 1
+  fi
+  cp "$path" payload-build/
+  pacman -Qo "$path" >> payload-build/third-party/adb-components.txt
+  while IFS= read -r dep; do
+    if [[ -f "/ucrt64/bin/$dep" ]]; then collect "$dep"; fi
+  done < <(objdump -p "$path" | awk '/DLL Name:/ {gsub(/\r/,"",$3); print $3}')
+}
+collect adb.exe
+collect AdbWinApi.dll
+collect AdbWinUsbApi.dll
+pacman -Q > payload-build/third-party/msys2-package-versions.txt
+cp -a /ucrt64/share/licenses/. payload-build/third-party/msys2-licenses/
+printf '%s\n' \
+  'ADB / Windows build: MSYS2 mingw-w64-ucrt-x86_64-android-tools' \
+  'Package metadata and source archives: https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-android-tools' \
+  'Dependency package source archives: https://mirror.msys2.org/mingw/sources/' \
+  'Build recipes: https://github.com/msys2/MINGW-packages' \
+  'ADB source distribution: https://github.com/nmeum/android-tools' \
+  > payload-build/third-party/ADB-SOURCES.txt
