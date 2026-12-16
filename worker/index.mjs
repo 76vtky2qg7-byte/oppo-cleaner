@@ -34,10 +34,19 @@ async function read(request){
   }
   return JSON.parse(text+decoder.decode())
 }
+function github(env,path,options={}){
+  return fetch('https://api.github.com'+path,{
+    ...options,redirect:'manual',signal:AbortSignal.timeout(12000),
+    headers:{Authorization:'Bearer '+env.GITHUB_TOKEN,'User-Agent':'OPPO-Cleaner','Content-Type':'application/json',Accept:'application/vnd.github+json'}
+  })
+}
 export default {
   async fetch(request,env){
     const path = new URL(request.url).pathname
-    if(path==='/health' && request.method==='GET') return reply(env.GITHUB_TOKEN && env.GATE ? 200 : 503)
+    if(path==='/health' && request.method==='GET'){
+      if(!env.GITHUB_TOKEN || !env.GATE)return reply(503)
+      return env.GATE.get(env.GATE.idFromName('feedback')).fetch('https://internal/health')
+    }
     if(path!=='/v1/feedback') return reply(404)
     if(request.method!=='POST') return reply(405)
     if(!/^application\/json(;|$)/i.test(request.headers.get('content-type')||'')) return reply(415)
@@ -59,6 +68,14 @@ export class FeedbackGate {
     this.sql.exec('CREATE TABLE IF NOT EXISTS requests (id TEXT PRIMARY KEY, client TEXT, created INTEGER, issue INTEGER)')
   }
   async fetch(request){
+    if(request.method==='GET'){
+      this.sql.exec('SELECT 1 FROM requests LIMIT 1').toArray()
+      if(!this.health || Date.now()>=this.health.until){
+        this.health={until:Date.now()+120000,result:github(this.env,'/user').then(r=>r.status===200,()=>false)}
+      }
+      const ready=await this.health.result
+      return reply(ready ? 200 : 503,{ready})
+    }
     const {v,client,key}=await request.json()
     const now=Date.now(), sql=this.sql
     sql.exec('DELETE FROM requests WHERE created < ?',now-86400000)
@@ -79,9 +96,8 @@ export class FeedbackGate {
       ...v.comment.split(/\r\n|[\r\n\u2028\u2029]/u).map(line=>'    '+line)
     ].join('\n')
     try{
-      const r=await fetch('https://api.github.com/repos/'+repo+'/issues',{
-        method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),
-        headers:{Authorization:'Bearer '+this.env.GITHUB_TOKEN,'User-Agent':'OPPO-Cleaner','Content-Type':'application/json',Accept:'application/vnd.github+json'},
+      const r=await github(this.env,'/repos/'+repo+'/issues',{
+        method:'POST',
         body:JSON.stringify({title:'[Отзыв] '+v.model+' · '+v.result,body,labels:tags})
       })
       if(r.status!==201)return reply(502)

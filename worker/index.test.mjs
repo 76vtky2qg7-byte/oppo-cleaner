@@ -16,13 +16,19 @@ function setup(t, status=201){
   }}}},env)
   env.GATE={idFromName:x=>x,get:()=>({fetch:(url,init)=>gate.fetch(new Request(url,init))})}
   t.mock.method(globalThis,'fetch',async(url,opts)=>{
+    assert.equal(opts.redirect,'manual')
+    if(url==='https://api.github.com/user'){
+      calls.push('health')
+      return Response.json({login:'private'},{status})
+    }
     assert.equal(url,'https://api.github.com/repos/76vtky2qg7-byte/oppo-cleaner/issues')
     assert.equal(opts.headers.Authorization,'Bearer test-only')
     calls.push(JSON.parse(opts.body))
     return Response.json({number:calls.length},{status})
   })
   const send=(data,ip='192.0.2.1')=>worker.fetch(new Request('https://unit.test/v1/feedback',{method:'POST',headers:{'content-type':'application/json','cf-connecting-ip':ip},body:JSON.stringify(data)}),env)
-  return {calls,send,db}
+  const health=()=>worker.fetch(new Request('https://unit.test/health'),env)
+  return {calls,send,db,health}
 }
 test('public payload, scoped deduplication, simultaneous requests, expiration',async t=>{
   const {send,calls,db}=setup(t)
@@ -67,3 +73,14 @@ test('10000 Unicode characters and optional error categories',async t=>{
   assert.equal((await send(v)).status,201)
   assert.ok(calls[0].body.includes('unauthorized × 1'))
 })
+
+for(const status of [200,401,302]){
+  test('readiness checks credentials and ignores redirects: '+status,async t=>{
+    const {health,calls}=setup(t,status)
+    const r=await health()
+    assert.equal(r.status,status===200?200:503)
+    assert.deepEqual(await r.json(),{ready:status===200})
+    await health()
+    assert.deepEqual(calls,['health'])
+  })
+}
