@@ -15,7 +15,7 @@ $script:errorLog = Join-Path $script:store ('errors-' + $script:sessionId + '.js
 $script:lastAdb=$null; $script:lastFailure=$null; $script:errors=@(); $script:batchErrors=@()
 
 $catalogText = @'
-Group	Package	Description	Previous	Recommendation	Locked	Detail
+Group	Package	Description	Previous	Recommendation	Warn	Detail
 01 Предустановленные приложения	com.facebook.appmanager	Менеджер приложений Facebook	uninstall	disable	false	Управляет установкой и обновлением приложений Meta в предустановленном наборе. Без него эти механизмы могут перестать работать; не нужен обычным звонкам.
 01 Предустановленные приложения	com.facebook.services	Фоновые службы Facebook	uninstall	disable	false	Фоновые компоненты интеграции Meta. Отключение может убрать часть интеграции Facebook, но не гарантирует отсутствие всех сетевых запросов Meta.
 01 Предустановленные приложения	com.facebook.system	Компонент установки Facebook	uninstall	disable	false	Предустановленный компонент распространения приложений Meta. Удаление для пользователя не стирает системный образ и может отключить автоматическое развёртывание этих приложений.
@@ -30,15 +30,15 @@ Group	Package	Description	Previous	Recommendation	Locked	Detail
 01 Предустановленные приложения	com.caf.fmradio	FM-радио	uninstall	keep	false	Приложение FM-радио для совместимого оборудования. Радиоприём через него станет недоступным; это не модем мобильной связи.
 02 Магазины и автоустановка	android.autoinstalls.config.oppo	Конфигурация автоустановки приложений OPPO	uninstall	disable	false	Конфигурация OEM для автоматической установки приложений при первоначальной настройке. Удаление не убирает уже установленные игры и рекламные ярлыки.
 02 Магазины и автоустановка	com.heytap.market	Магазин OPPO; ранее удаление не прошло, отключение удалось	uninstall	disable	false	Магазин приложений HeyTap. Отключение прекращает его обычный запуск и автообновления через этот магазин; Google Play остаётся отдельным. Ранее удаление было запрещено, а отключение удалось.
-02 Магазины и автоустановка	com.nearme.instant.platform	Платформа мгновенных приложений; ранее ColorOS отказала в изменении	uninstall	keep	true	Платформа запуска облегчённых приложений без полной установки. Ранее устройство не подтвердило ни удаление, ни отключение; мастер не пытается обходить ограничение.
+02 Магазины и автоустановка	com.nearme.instant.platform	Платформа мгновенных приложений; ранее ColorOS отказала в изменении	uninstall	keep	true	Платформа запуска приложений без установки. Мгновенный запуск может перестать работать. Ранее ColorOS отклоняла изменение этого пакета.
 02 Магазины и автоустановка	com.oppo.quicksearchbox	Поисковый сервис OPPO	uninstall	keep	false	Поисковая интеграция рабочего стола OPPO. Может исчезнуть поиск свайпом или часть подсказок; это не пакет системного лаунчера.
 02 Магазины и автоустановка	com.android.providers.partnerbookmarks	Предустановленные закладки	uninstall	disable	false	Поставщик партнёрских закладок браузера. Отключение может убрать предустановленные ссылки; обычные пользовательские закладки зависят от браузера.
 02 Магазины и автоустановка	com.android.email.partnerprovider	Партнёрская конфигурация почты	uninstall	keep	false	Компонент предустановленной конфигурации почты. Может повлиять на автоматическую настройку некоторых почтовых клиентов, если они используют этот поставщик.
 02 Магазины и автоустановка	com.oplus.vip	Сервис привилегий OPPO	uninstall	keep	false	Предположительно сервис предложений или привилегий OPPO. Точные зависимости неизвестны; экономия батареи не доказана.
 03 Дополнительные функции ColorOS	com.android.egg	Пасхалка Android	uninstall	keep	false	Скрытая демонстрационная функция Android в сведениях о версии. Её удаление не должно влиять на обычные приложения; это не основной интерфейс системы.
 03 Дополнительные функции ColorOS	com.coloros.calculator	Калькулятор	keep	keep	false	Штатный калькулятор. Полезен для вычислений; сохранён по выбранному профилю. Постоянная фоновая нагрузка не установлена.
-03 Дополнительные функции ColorOS	com.coloros.childrenspace	Детский режим и ограничения доступа	keep	keep	true	Детский режим и ограничения доступа ColorOS. Сохранён и защищён: мастер не изменяет компоненты ограничения доступа.
-03 Дополнительные функции ColorOS	com.coloros.floatassistant	Плавающий помощник	uninstall	keep	true	Плавающие элементы и быстрые действия ColorOS. Изменения заблокированы для сохранения системных функций.
+03 Дополнительные функции ColorOS	com.coloros.childrenspace	Детский режим и ограничения доступа	keep	keep	true	Детский режим ColorOS. Могут перестать работать ограничения доступа и управление детским пространством.
+03 Дополнительные функции ColorOS	com.coloros.floatassistant	Плавающий помощник	uninstall	keep	true	Плавающие элементы и быстрые действия ColorOS. Можно потерять быстрый доступ к навигации и инструментам.
 03 Дополнительные функции ColorOS	com.coloros.healthcheck	Диагностика устройства; зависимости не подтверждены	uninstall	keep	false	Предположительно проверка состояния устройства. Могут пропасть встроенные диагностические проверки; назначение всех служб не подтверждено.
 03 Дополнительные функции ColorOS	com.coloros.karaoke	Караоке	uninstall	keep	false	Караоке и связанные аудиоэффекты производителя. После удаления эти дополнительные функции могут исчезнуть; основная аудиосистема отдельная.
 03 Дополнительные функции ColorOS	com.coloros.operationManual	Руководство пользователя	uninstall	keep	false	Встроенное руководство по эксплуатации. После удаления подсказки и документация OPPO могут стать недоступными.
@@ -46,7 +46,7 @@ Group	Package	Description	Previous	Recommendation	Locked	Detail
 03 Дополнительные функции ColorOS	com.coloros.smartdrive	Режим вождения	uninstall	keep	false	Дополнительные функции режима вождения OPPO. Могут исчезнуть автоматические сценарии поездки; это не навигатор, но интеграция с другими службами возможна.
 03 Дополнительные функции ColorOS	com.coloros.smartsidebar	Боковая панель	uninstall	keep	false	Боковая панель быстрого доступа к приложениям и инструментам. После удаления исчезнет соответствующий интерфейс; системный рабочий стол отдельный.
 03 Дополнительные функции ColorOS	com.oplus.healthservice	Служба состояния устройства; точная роль неизвестна	uninstall	keep	false	Предположительно служба состояния устройства. Не доказано, что это только телеметрия; после изменения возможны сбои связанных функций.
-03 Дополнительные функции ColorOS	com.google.android.accessibility.switchaccess	Специальные возможности управления	uninstall	keep	true	Управление Android с помощью переключателей и вспомогательных устройств. Защищено для сохранения специальных возможностей.
+03 Дополнительные функции ColorOS	com.google.android.accessibility.switchaccess	Специальные возможности управления	uninstall	keep	true	Управление телефоном с помощью переключателей. Если это основной способ управления, можно потерять доступ к интерфейсу.
 04 Оформление и экран	com.android.theme.font.notoserifsource	Дополнительный системный шрифт	disable	keep	false	Дополнительный шрифт семейства Noto Serif. Отключение может изменить вид текста или резервный шрифт; прирост автономности не установлен.
 04 Оформление и экран	com.heytap.colorfulengine	Компонент оформления; точная роль зависит от прошивки	disable	keep	false	Предположительно визуальный движок тем и эффектов. Могут измениться оформление и анимации; точная реализация зависит от прошивки.
 04 Оформление и экран	com.heytap.pictorial	Карусель обоев	disable	disable	false	Карусель изображений экрана блокировки. Отключение убирает её обновления и может остановить загрузку новых обоев этим сервисом.
@@ -55,7 +55,7 @@ Group	Package	Description	Previous	Recommendation	Locked	Detail
 04 Оформление и экран	com.oplus.omoji	Анимированные аватары	disable	keep	false	Анимированные аватары OPPO. Могут исчезнуть аватары и связанные эффекты в интерфейсе; расход батареи не измерен.
 05 Диагностика и телеметрия	com.android.traceur	Трассировка Android	uninstall	keep	false	Штатный интерфейс записи системных трасс Android. Без него отладка производительности через этот интерфейс может стать недоступна; сам по себе пакет не доказывает сетевой сбор.
 05 Диагностика и телеметрия	com.google.android.feedback	Отправка отзывов Google	uninstall	disable	false	Интерфейс отправки отзывов и отчётов Google. Удаление лишает возможности отправить отзыв через него, но не отключает всю диагностику Google.
-05 Диагностика и телеметрия	com.google.android.gms.location.history	История местоположений Google, не основной GPS	uninstall	keep	true	Компонент истории местоположений Google. Изменения заблокированы для сохранения системных функций.
+05 Диагностика и телеметрия	com.google.android.gms.location.history	История местоположений Google, не основной GPS	uninstall	keep	true	История местоположений Google. Возможны пропуски в хронологии перемещений.
 05 Диагностика и телеметрия	com.oplus.crashbox	Журналы сбоев	uninstall	keep	false	Предположительно сбор сведений о сбоях OPPO. Удаление может затруднить диагностику; конкретные получатели и объём данных не подтверждены.
 05 Диагностика и телеметрия	com.oplus.interconnectcollectkit	Предположительно сбор диагностики	uninstall	keep	false	Предположительно сбор данных о взаимодействии устройств. Возможны зависимости функций соединения; сетевое назначение не подтверждено.
 05 Диагностика и телеметрия	com.oplus.logkit	Системное журналирование	uninstall	keep	false	Средство системных журналов производителя. Удаление может лишить встроенные инструменты диагностических отчётов; наличие сетевой передачи не доказано.
@@ -69,66 +69,66 @@ Group	Package	Description	Previous	Recommendation	Locked	Detail
 06 Реклама и персонализация Google	com.google.mainline.adservices	Модуль рекламных сервисов Android	uninstall	keep	false	Системный модуль рекламных сервисов Android. Его обновления и зависимости могут управляться системой; удаление не гарантирует исчезновение рекламы.
 06 Реклама и персонализация Google	com.google.android.federatedcompute	Федеративные вычисления	uninstall	keep	false	Компонент федеративных вычислений на устройстве. Может использоваться для улучшения моделей; его наличие не означает отправку всей пользовательской информации.
 06 Реклама и персонализация Google	com.google.android.ondevicepersonalization.services	Персонализация на устройстве	uninstall	keep	false	Сервисы персонализации Android. После удаления отдельные персонализированные функции могут перестать работать; объём фоновой активности не измерен.
-07 Прочие службы	com.google.android.apps.restore	Восстановление из резервной копии Google	uninstall	keep	true	Компонент восстановления приложений и настроек из резервных копий. Изменения заблокированы для сохранения системных функций.
+07 Прочие службы	com.google.android.apps.restore	Восстановление из резервной копии Google	uninstall	keep	true	Восстановление из резервных копий Google. Возврат приложений и настроек при настройке устройства может стать недоступен.
 07 Прочие службы	com.google.ar.core	Дополненная реальность ARCore	uninstall	keep	false	Службы Google для дополненной реальности. После удаления приложения с AR могут не работать; обычная камера и навигация — отдельные функции.
 07 Прочие службы	com.oplus.bttestmode	Тестирование Bluetooth	disable	keep	false	Предположительно инженерные тесты Bluetooth. Отключение может убрать тестовый интерфейс; обычное сопряжение зависит от других компонентов, но проверка обязательна.
 07 Прочие службы	com.oplus.games	Игровой центр OPPO	keep	keep	false	Игровой центр и игровые инструменты OPPO. Оставлен по выбранному профилю; при наличии рекомендаций можно управлять ими в настройках самого приложения.
 07 Прочие службы	com.oplus.ocloud	Облако OPPO; проверь данные и аккаунт перед изменением	uninstall	keep	false	Клиент облачной синхронизации OPPO. Удаление может прекратить резервирование и доступ к облачным функциям; сначала сохранить несинхронизированные данные.
-07 Прочие службы	com.oplus.pay	Платежи OPPO; ранее ColorOS отказала в изменении	uninstall	keep	true	Платёжная интеграция OPPO. Ранее система не подтвердила удаление и отключение; мастер сохраняет пакет и не обходит защиту.
+07 Прочие службы	com.oplus.pay	Платежи OPPO; ранее ColorOS отказала в изменении	uninstall	keep	true	Платёжная интеграция OPPO. Платежи могут перестать работать. Ранее ColorOS отклоняла изменение этого пакета.
 07 Прочие службы	com.oplus.wifitest	Тестирование Wi-Fi	disable	keep	false	Предположительно инженерные тесты Wi-Fi. Отключение может убрать тестовый интерфейс; стабильность обычного Wi-Fi после изменения не подтверждена.
-07 Прочие службы	com.ted.number	Предположительно определитель номера	keep	keep	true	Предположительно определитель номера или связанный справочник. Изменения заблокированы для сохранения системных функций.
-08 GPS и навигация	com.oplus.location	Геолокация OPPO	keep	keep	true	Провайдер геолокации производителя. Может использоваться приложениями и системными службами для определения местоположения; защищён от изменений.
-08 GPS и навигация	com.oplus.locationproxy	Дополнительный компонент местоположения; возможна телеметрия, зависимости неизвестны	disable	keep	true	Дополнительный закрытый компонент местоположения OPPO. Изменения заблокированы для сохранения системных функций.
-08 GPS и навигация	com.qualcomm.location	Геолокация Qualcomm, может участвовать в экстренном позиционировании	keep	keep	true	Служба местоположения Qualcomm. Может участвовать в платформенном позиционировании, в том числе при экстренных ситуациях; защищена от изменений.
+07 Прочие службы	com.ted.number	Предположительно определитель номера	keep	keep	true	Вероятно, определитель номера или связанный справочник. При звонке могут исчезнуть сведения об абоненте.
+08 GPS и навигация	com.oplus.location	Геолокация OPPO	keep	keep	true	Провайдер геолокации OPPO. Навигатор и приложения доставки могут перестать получать координаты.
+08 GPS и навигация	com.oplus.locationproxy	Дополнительный компонент местоположения; возможна телеметрия, зависимости неизвестны	disable	keep	true	Служба геолокации OPPO. Зависимости точно не известны. Возможны ошибки позиционирования и фоновой передачи координат.
+08 GPS и навигация	com.qualcomm.location	Геолокация Qualcomm, может участвовать в экстренном позиционировании	keep	keep	true	Служба местоположения Qualcomm. Возможны сбои навигации и определения местоположения при экстренных вызовах.
 08 GPS и навигация	com.google.android.apps.maps	Google Карты, запасной навигатор	keep	keep	false	Навигатор Google. Сохранён как запасной вариант; при помехах GPS смена приложения не гарантирует исправление определения координат.
-09 Qualcomm и оборудование	com.qti.confuridialer	Конференц-связь; точные зависимости неизвестны	disable	keep	true	Компонент конференц-связи Qualcomm, предположительно для SIP/IMS. Изменения заблокированы для сохранения системных функций.
+09 Qualcomm и оборудование	com.qti.confuridialer	Конференц-связь; точные зависимости неизвестны	disable	keep	true	Конференц-связь Qualcomm. Возможны сбои групповых звонков и связанных функций IMS.
 09 Qualcomm и оборудование	com.qti.qcc	Диагностика Qualcomm	uninstall	keep	false	Предположительно служба диагностики Qualcomm. Точные зависимости от оборудования не установлены; удаление может уменьшить возможности диагностики.
-09 Qualcomm и оборудование	com.qti.service.colorservice	Управление цветопередачей	keep	keep	true	Служба настройки цветов дисплея Qualcomm. Может использоваться системными профилями экрана; защищена для сохранения стабильности отображения.
-09 Qualcomm и оборудование	com.qti.snapdragon.qdcm_ff	Калибровка дисплея	keep	keep	true	Компонент калибровки цветов дисплея. Может взаимодействовать с аппаратными профилями; защищён, а эффект удаления на батарею не доказан.
-09 Qualcomm и оборудование	com.qti.xdivert	Переадресация вызовов между SIM	keep	keep	true	Компонент переадресации или управления вызовами между SIM. Сохранён, чтобы не затронуть функции двух SIM и мобильной связи.
-09 Qualcomm и оборудование	com.qualcomm.atfwd	Обработка AT-команд	keep	keep	true	Служба обработки AT-команд платформы. Может участвовать во взаимодействии с модемом и оборудованием; защищена от изменений.
-09 Qualcomm и оборудование	com.qualcomm.embms	Службы широковещательной LTE	keep	keep	true	Компонент LTE broadcast (eMBMS). Сохранён из-за потенциальных зависимостей мобильной сети, даже если отдельная функция не используется.
-09 Qualcomm и оборудование	com.qualcomm.qti.ims	IMS, VoLTE и Wi-Fi Calling	keep	keep	true	IMS — платформа голосовой связи VoLTE и вызовов по Wi-Fi. Отключение может нарушить звонки и сообщения; мастер защищает пакет.
-09 Qualcomm и оборудование	com.qualcomm.qti.modemtestmode	Тестирование модема	disable	keep	true	Предположительно тестовый интерфейс модема. Изменения заблокированы для сохранения системных функций.
-09 Qualcomm и оборудование	com.qualcomm.qti.performancemode	Управление производительностью	keep	keep	true	Платформенное управление производительностью. Может влиять на отзывчивость, температуру и энергопотребление; защищено.
-09 Qualcomm и оборудование	com.qualcomm.qti.powersavemode	Управление энергосбережением	keep	keep	true	Платформенные режимы энергосбережения. Удаление может нарушить управление потреблением энергии и фоновыми процессами; защищено.
-09 Qualcomm и оборудование	com.qualcomm.qti.qcolor	Цветопередача	keep	keep	true	Компонент настройки цвета дисплея Qualcomm. Сохранён из-за возможных зависимостей системного отображения.
-09 Qualcomm и оборудование	com.qualcomm.qti.remoteSimlockAuth	Авторизация блокировки SIM	keep	keep	true	Служба авторизации ограничений SIM. Связана с модемом и SIM-картой; защищена от изменений, не используется для снятия блокировок.
-09 Qualcomm и оборудование	com.qualcomm.qti.ridemodeaudio	Аудиофункции режима поездки	keep	keep	true	Предположительно аудиокомпонент режима поездки. Сохранён для совместимости со звуком, звонками и интеграциями платформы.
-09 Qualcomm и оборудование	com.qualcomm.qti.seccamservice	Компонент камеры Qualcomm	keep	keep	true	Компонент защищённой камеры Qualcomm. Может участвовать в работе аппаратного стека камеры; защищён для сохранения съёмки.
-09 Qualcomm и оборудование	com.qualcomm.qti.simcontacts	Контакты SIM	keep	keep	true	Доступ к контактам, хранящимся на SIM. Сохранён для совместимости с телефонной книгой и SIM-картой.
-09 Qualcomm и оборудование	com.qualcomm.qti.uim	Работа SIM/UIM	keep	keep	true	Платформенная служба UIM/SIM. Может участвовать в идентификации абонента и регистрации сети; защищена.
-09 Qualcomm и оборудование	com.qualcomm.qti.uimGbaApp	Авторизация через SIM	keep	keep	true	Компонент GBA-аутентификации с использованием SIM. Сохранён из-за возможных зависимостей услуг оператора и IMS.
+09 Qualcomm и оборудование	com.qti.service.colorservice	Управление цветопередачей	keep	keep	true	Настройка цветов дисплея Qualcomm. Может нарушиться работа цветовых профилей экрана.
+09 Qualcomm и оборудование	com.qti.snapdragon.qdcm_ff	Калибровка дисплея	keep	keep	true	Калибровка дисплея Qualcomm. Возможны искажение цветов и сбои аппаратной коррекции изображения.
+09 Qualcomm и оборудование	com.qti.xdivert	Переадресация вызовов между SIM	keep	keep	true	Переадресация вызовов между SIM. Возможны пропущенные звонки при работе с двумя SIM-картами.
+09 Qualcomm и оборудование	com.qualcomm.atfwd	Обработка AT-команд	keep	keep	true	Служба взаимодействия с модемом через AT-команды. Изменение может нарушить связь системы с оборудованием.
+09 Qualcomm и оборудование	com.qualcomm.embms	Службы широковещательной LTE	keep	keep	true	Компонент LTE broadcast. Могут стать недоступны службы широковещательной передачи данных в сети LTE.
+09 Qualcomm и оборудование	com.qualcomm.qti.ims	IMS, VoLTE и Wi-Fi Calling	keep	keep	true	Платформа IMS. Могут перестать работать звонки через VoLTE и Wi-Fi, а также часть функций обмена сообщениями.
+09 Qualcomm и оборудование	com.qualcomm.qti.modemtestmode	Тестирование модема	disable	keep	true	Вероятно, тестовый интерфейс модема. Возможна потеря диагностики модема. Влияние на обычную связь не проверено.
+09 Qualcomm и оборудование	com.qualcomm.qti.performancemode	Управление производительностью	keep	keep	true	Управление производительностью. Возможны замедление интерфейса, нагрев или повышенный расход заряда.
+09 Qualcomm и оборудование	com.qualcomm.qti.powersavemode	Управление энергосбережением	keep	keep	true	Управление энергосбережением. Возможны изменения фоновой работы приложений и задержки уведомлений.
+09 Qualcomm и оборудование	com.qualcomm.qti.qcolor	Цветопередача	keep	keep	true	Управление цветопередачей Qualcomm. Могут перестать работать настройки цвета экрана.
+09 Qualcomm и оборудование	com.qualcomm.qti.remoteSimlockAuth	Авторизация блокировки SIM	keep	keep	true	Служба авторизации SIM. Возможны проблемы с регистрацией в сети и использованием SIM-карты.
+09 Qualcomm и оборудование	com.qualcomm.qti.ridemodeaudio	Аудиофункции режима поездки	keep	keep	true	Аудиокомпонент режима поездки. Возможны сбои звука и вызовов в этом режиме.
+09 Qualcomm и оборудование	com.qualcomm.qti.seccamservice	Компонент камеры Qualcomm	keep	keep	true	Защищённая камера Qualcomm. Возможны сбои съёмки и приложений, использующих защищённый доступ к камере.
+09 Qualcomm и оборудование	com.qualcomm.qti.simcontacts	Контакты SIM	keep	keep	true	Доступ к контактам SIM. Номера с SIM-карты могут исчезнуть из телефонной книги.
+09 Qualcomm и оборудование	com.qualcomm.qti.uim	Работа SIM/UIM	keep	keep	true	Управление SIM/UIM. Телефон может перестать распознавать SIM-карту или регистрироваться в мобильной сети.
+09 Qualcomm и оборудование	com.qualcomm.qti.uimGbaApp	Авторизация через SIM	keep	keep	true	Аутентификация GBA через SIM. Возможны сбои авторизации в сервисах оператора и IMS.
 09 Qualcomm и оборудование	com.qualcomm.qti.xrcb	Компонент XR; точная роль неизвестна	disable	keep	false	Предположительно вспомогательный XR-компонент. Полное назначение не подтверждено; отключение может затронуть приложения виртуальной или дополненной реальности.
 09 Qualcomm и оборудование	com.qualcomm.qti.xrvd.service	Компонент виртуального дисплея XR	disable	keep	false	Предположительно сервис виртуального дисплея XR. Точные зависимости неизвестны.
-09 Qualcomm и оборудование	com.qualcomm.uimremoteclient	Удалённый доступ к SIM	keep	keep	true	Клиент удалённого взаимодействия с SIM/UIM. Сохранён из-за возможных зависимостей платформы мобильной связи.
-09 Qualcomm и оборудование	com.qualcomm.uimremoteserver	Служба удалённого доступа к SIM	keep	keep	true	Серверный компонент удалённого взаимодействия с SIM/UIM. Защищён для сохранения совместимости с аппаратной платформой.
-10 Уведомления и системные службы	com.heytap.mcs	Push-уведомления OPPO	keep	keep	true	Push-служба HeyTap. Может доставлять уведомления приложений, использующих платформу OPPO; защищена для стабильной работы уведомлений.
-10 Уведомления и системные службы	com.coloros.ocs.opencapabilityservice	Платформа OPPO; отключение может повлиять на дополнительные уведомления	disable	keep	true	Платформа дополнительных возможностей ColorOS. Изменения заблокированы для сохранения системных функций.
-10 Уведомления и системные службы	com.coloros.phonemanager	Диспетчер телефона и безопасности	keep	keep	true	Диспетчер телефона, системной безопасности и оптимизации. Сохранён; отключение может нарушить управление разрешениями и защиту устройства.
+09 Qualcomm и оборудование	com.qualcomm.uimremoteclient	Удалённый доступ к SIM	keep	keep	true	Клиент удалённого взаимодействия с SIM. Возможны сбои функций SIM и связанных сетевых сервисов.
+09 Qualcomm и оборудование	com.qualcomm.uimremoteserver	Служба удалённого доступа к SIM	keep	keep	true	Сервер удалённого взаимодействия с SIM. Возможны сбои услуг оператора и функций SIM.
+10 Уведомления и системные службы	com.heytap.mcs	Push-уведомления OPPO	keep	keep	true	Push-служба HeyTap. Уведомления совместимых приложений, в том числе о новых заказах, могут приходить с задержкой или исчезнуть.
+10 Уведомления и системные службы	com.coloros.ocs.opencapabilityservice	Платформа OPPO; отключение может повлиять на дополнительные уведомления	disable	keep	true	Дополнительные функции ColorOS. Возможны сбои интерактивных уведомлений и Live Alerts.
+10 Уведомления и системные службы	com.coloros.phonemanager	Диспетчер телефона и безопасности	keep	keep	true	Диспетчер телефона и безопасности. Могут перестать работать управление разрешениями и проверка приложений.
 10 Уведомления и системные службы	com.coloros.sceneservice	Контекстные сценарии и рекомендации; зависимости неизвестны	uninstall	keep	false	Закрытая служба контекстных сценариев OPPO. Может обслуживать предложения и автоматические сценарии; точные зависимости не подтверждены.
-10 Уведомления и системные службы	com.oplus.postmanservice	Внутренняя служба OPPO; точная роль неизвестна	keep	keep	true	Внутренняя служба производителя. Назначение и зависимости не подтверждены; сохранена, чтобы не нарушить сообщения и внутренние взаимодействия.
-10 Уведомления и системные службы	com.oplus.powermonitor	Мониторинг энергопотребления и температуры	disable	keep	true	Мониторинг питания, температуры и диагностики. Изменения заблокированы для сохранения системных функций.
-10 Уведомления и системные службы	com.oplus.sauhelper	Вспомогательная служба обновлений	keep	keep	true	Вспомогательный компонент системных обновлений OPPO. Сохранён для обновлений безопасности и совместимости прошивки.
-10 Уведомления и системные службы	com.oplus.onet	Внутренний компонент OPPO; точная роль неизвестна	keep	keep	true	Закрытый компонент платформы OPPO. Точная роль неизвестна; сохранён, поскольку последствия отключения не проверены.
-10 Уведомления и системные службы	com.oplus.stdsp	Служба безопасности/диагностики; точная роль неизвестна	keep	keep	true	Закрытая служба диагностики или безопасности. Сохранена, чтобы не ослаблять защитные и контрольные функции устройства.
+10 Уведомления и системные службы	com.oplus.postmanservice	Внутренняя служба OPPO; точная роль неизвестна	keep	keep	true	Внутренняя служба OPPO. Назначение подтверждено частично. Возможны сбои обмена сообщениями между системными компонентами.
+10 Уведомления и системные службы	com.oplus.powermonitor	Мониторинг энергопотребления и температуры	disable	keep	true	Мониторинг питания и температуры. Система может потерять часть диагностики энергопотребления и нагрева.
+10 Уведомления и системные службы	com.oplus.sauhelper	Вспомогательная служба обновлений	keep	keep	true	Помощник обновлений OPPO. Возможны проблемы с установкой обновлений системы и безопасности.
+10 Уведомления и системные службы	com.oplus.onet	Внутренний компонент OPPO; точная роль неизвестна	keep	keep	true	Внутренний компонент OPPO. Точное назначение неизвестно. Последствия для зависимых системных служб не проверены.
+10 Уведомления и системные службы	com.oplus.stdsp	Служба безопасности/диагностики; точная роль неизвестна	keep	keep	true	Закрытая служба диагностики или безопасности. Изменение может ослабить защиту устройства.
 10 Уведомления и системные службы	com.oplus.lfeh	Предположительно системное журналирование	uninstall	keep	false	Предположительно системное журналирование. Не доказано, что пакет только собирает статистику; при удалении возможна потеря диагностики или связанных функций.
 10 Уведомления и системные службы	com.daemon.shelper	Предположительно мониторинг и журналирование	uninstall	keep	false	Предположительно вспомогательный мониторинг и сбор журналов. Точные зависимости не подтверждены; удаление не гарантирует отсутствие телеметрии.
-10 Уведомления и системные службы	com.wapi.wapicertmanage	Сертификаты WAPI	keep	keep	true	Управление сертификатами беспроводных сетей WAPI. Сохранено для совместимости сетевых функций; обычная сеть и сертификаты остаются под защитой.
-11 Безопасность и визуальные компоненты	com.oplus.encryption	Компонент шифрования OPPO	keep	keep	true	Компонент функций шифрования производителя. Защищён, чтобы не затронуть безопасность и доступ к данным.
-11 Безопасность и визуальные компоненты	com.oplus.securitykeyboard	Защищённая клавиатура	keep	keep	true	Защищённый ввод конфиденциальных данных в ColorOS. Сохранён для штатной защиты ввода; не отключается мастером.
-11 Безопасность и визуальные компоненты	com.oplus.engineercamera	Инженерное тестирование камеры	disable	keep	true	Инженерная диагностика камеры. Изменения заблокированы для сохранения системных функций.
-11 Безопасность и визуальные компоненты	com.oplus.engineermode	Инженерный режим	keep	keep	true	Инженерное меню производителя. Сохранено из-за неизвестных зависимостей от оборудования; мастер не меняет его параметры.
-11 Безопасность и визуальные компоненты	com.oplus.engineernetwork	Инженерная диагностика сети	keep	keep	true	Инженерная диагностика сети. Сохранена, чтобы не нарушить неизвестные аппаратные или сетевые зависимости.
+10 Уведомления и системные службы	com.wapi.wapicertmanage	Сертификаты WAPI	keep	keep	true	Управление сертификатами WAPI. Возможны ошибки подключения к беспроводным сетям, использующим WAPI.
+11 Безопасность и визуальные компоненты	com.oplus.encryption	Компонент шифрования OPPO	keep	keep	true	Компонент шифрования OPPO. Есть риск потерять доступ к защищённым данным.
+11 Безопасность и визуальные компоненты	com.oplus.securitykeyboard	Защищённая клавиатура	keep	keep	true	Защищённая клавиатура ColorOS. При вводе паролей и платёжных данных защищённый режим может стать недоступен.
+11 Безопасность и визуальные компоненты	com.oplus.engineercamera	Инженерное тестирование камеры	disable	keep	true	Инженерная диагностика камеры. Тесты камеры могут перестать работать. Влияние на обычную съёмку не проверено.
+11 Безопасность и визуальные компоненты	com.oplus.engineermode	Инженерный режим	keep	keep	true	Инженерное меню OPPO. Возможна потеря аппаратной диагностики. Зависимости от других компонентов неизвестны.
+11 Безопасность и визуальные компоненты	com.oplus.engineernetwork	Инженерная диагностика сети	keep	keep	true	Инженерная диагностика сети. Могут стать недоступны тесты связи и сетевого оборудования.
 11 Безопасность и визуальные компоненты	com.oplus.portrait	Оформление Always On Display (Canvas)	disable	keep	false	Предположительно оформление Canvas для Always On Display. Отключение может убрать портретный эффект; расход батареи не измерен.
-11 Безопасность и визуальные компоненты	com.coloros.securepay	Защита платежей	keep	keep	true	Компонент защиты платежей ColorOS. Сохранён для безопасности банковских и платёжных приложений.
-11 Безопасность и визуальные компоненты	com.tencent.soter.soterserver	Биометрическая авторизация	keep	keep	true	Служба биометрической авторизации Tencent Soter. Может использоваться совместимыми приложениями для безопасного входа и платежей; защищена.
-11 Безопасность и визуальные компоненты	com.android.systemui.overlay.fingerprint.anim.ccyh	Анимация отпечатка пальца	disable	keep	true	Ресурсная надстройка анимации отпечатка. Изменения заблокированы для сохранения системных функций.
-11 Безопасность и визуальные компоненты	com.android.systemui.overlay.fingerprint.anim.jslz	Анимация отпечатка пальца	disable	keep	true	Другая ресурсная надстройка анимации отпечатка. Изменения заблокированы для сохранения системных функций.
-11 Безопасность и визуальные компоненты	com.android.systemui.overlay.fingerprint.anim.xklc	Анимация отпечатка пальца	disable	keep	true	Ещё один вариант визуального эффекта сканера. Изменения заблокированы для сохранения системных функций.
-12 Файлы, браузер и Google	com.oplus.android.overlay.modules.documentsui	Надстройка системного выбора файлов	keep	keep	true	Ресурсная надстройка системного выбора документов. Защищена, чтобы приложения могли прикреплять файлы и открывать системный диалог.
+11 Безопасность и визуальные компоненты	com.coloros.securepay	Защита платежей	keep	keep	true	Защита платежей ColorOS. Возможны ослабление защиты и сбои банковских приложений.
+11 Безопасность и визуальные компоненты	com.tencent.soter.soterserver	Биометрическая авторизация	keep	keep	true	Биометрическая авторизация Tencent Soter. Вход по отпечатку и подтверждение платежей могут стать недоступны.
+11 Безопасность и визуальные компоненты	com.android.systemui.overlay.fingerprint.anim.ccyh	Анимация отпечатка пальца	disable	keep	true	Ресурсы анимации отпечатка. Возможны сбои отображения сканера на экране блокировки.
+11 Безопасность и визуальные компоненты	com.android.systemui.overlay.fingerprint.anim.jslz	Анимация отпечатка пальца	disable	keep	true	Вариант анимации сканера. Может исчезнуть выбранный эффект распознавания отпечатка.
+11 Безопасность и визуальные компоненты	com.android.systemui.overlay.fingerprint.anim.xklc	Анимация отпечатка пальца	disable	keep	true	Эффект сканера отпечатка. Возможны ошибки интерфейса при разблокировке.
+12 Файлы, браузер и Google	com.oplus.android.overlay.modules.documentsui	Надстройка системного выбора файлов	keep	keep	true	Надстройка системного выбора документов. Возможны ошибки открытия и прикрепления файлов.
 12 Файлы, браузер и Google	com.google.android.apps.nbu.files	Файловый менеджер Google; нужен другой менеджер	uninstall	keep	false	Отдельный файловый менеджер Files by Google. Удаление убирает его интерфейс, очистку и управление файлами; штатный менеджер ColorOS должен оставаться доступным.
-12 Файлы, браузер и Google	com.google.android.onetimeinitializer	Первоначальная настройка Google	keep	keep	true	Компонент начальной настройки приложений Google. Защищён из-за возможных зависимостей обновлений, аккаунтов и восстановления.
+12 Файлы, браузер и Google	com.google.android.onetimeinitializer	Первоначальная настройка Google	keep	keep	true	Первоначальная настройка приложений Google. Возможны сбои при настройке аккаунта и восстановлении приложений.
 12 Файлы, браузер и Google	com.google.android.as	Android System Intelligence; умные функции	disable	keep	false	Android System Intelligence. Может обслуживать умные подсказки, распознавание и другие контекстные функции; отключение может убрать часть этих возможностей.
 12 Файлы, браузер и Google	com.google.android.as.oss	Private Compute Services	disable	keep	false	Private Compute Services — вспомогательные сервисы для вычислений Android. Отключение может изменить связанные интеллектуальные функции; это не обычный рекламный модуль.
 12 Файлы, браузер и Google	com.heytap.browser	Браузер OPPO; нужен другой браузер	uninstall	keep	false	Браузер OPPO. Удаление убирает его интерфейс и локальные данные могут стать недоступны; для ссылок нужен другой браузер, WebView не удаляется.
@@ -297,7 +297,7 @@ function Save-Journal($j,[string]$file) {
 }
 function State-Label([string]$p) { if ($script:installed -cnotcontains $p) { return 'Нет у user 0' }; if ($script:disabled -ccontains $p) { return 'Отключён' }; return 'Установлен' }
 function Action-Allowed([string]$pkg,[string]$action) {
-    if (-not $script:lookup.ContainsKey($pkg) -or $script:lookup[$pkg].Locked -eq 'true') { return $false }
+    if (-not $script:lookup.ContainsKey($pkg)) { return $false }
     if (-not $script:eligible -or $action -notin @('Удалить','Отключить') -or $script:installed -cnotcontains $pkg -or $pkg -eq $script:launcherPackage) { return $false }
     if ($action -eq 'Удалить' -and $script:system -cnotcontains $pkg) { return $false }
     return $true
@@ -378,10 +378,10 @@ function Restore-Journal([string]$path) {
     $entries=@($j.Entries); $ok=0; $failed=0
     foreach($e in $entries){
         $pkg=[string]$e.Package
-        if(-not $script:lookup.ContainsKey($pkg) -or $script:lookup[$pkg].Locked -eq 'true' -or
+        if(-not $script:lookup.ContainsKey($pkg) -or
            $e.BeforeEnabled -isnot [int] -and $e.BeforeEnabled -isnot [long] -or $e.BeforeEnabled -notin @(0,1,2,3,4) -or
            $e.BeforeInstalled -isnot [bool] -or -not $e.BeforeInstalled -or $e.Action -notin @('Удалить','Отключить') -or
-           $e.Status -notin @('pending','uncertain','failed','ok')) { throw 'Некорректная или защищённая запись журнала.' }
+           $e.Status -notin @('pending','uncertain','failed','ok')) { throw 'Некорректная запись журнала или неизвестный пакет.' }
     }
     $script:result='Восстановление не завершено.'
     $script:batchErrors=@()
@@ -423,7 +423,7 @@ function Restore-Journal([string]$path) {
 }
 # -------------------------- UI --------------------------
 $script:form=New-Object System.Windows.Forms.Form
-$script:form.Text='OPPO Cleaner • Мастер очистки ColorOS v1.3'; $screen=[Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+$script:form.Text='OPPO Cleaner • Мастер очистки ColorOS v1.3.1'; $screen=[Windows.Forms.Screen]::PrimaryScreen.WorkingArea
 $script:form.AutoScaleMode='Dpi'; $script:form.AutoScaleDimensions=[Drawing.SizeF]::new(96,96)
 $script:form.MinimumSize=[Drawing.Size]::new([Math]::Min(850,$screen.Width),[Math]::Min(590,$screen.Height))
 $script:form.Size=[Drawing.Size]::new([Math]::Min(1380,$screen.Width),[Math]::Min(820,$screen.Height))
@@ -482,12 +482,63 @@ function Column($g,[string]$name,[string]$header,[int]$width,[bool]$fill=$false)
     $c=New-Object System.Windows.Forms.DataGridViewTextBoxColumn; $c.Name=$name; $c.HeaderText=$header; $c.Width=$width; $c.ReadOnly=$true
     if ($fill) {$c.AutoSizeMode='Fill'; $c.MinimumWidth=160}; [void]$g.Columns.Add($c)
 }
+function Confirm-Package($item,[string]$action) {
+    $dialog=[Windows.Forms.Form]::new()
+    try {
+        $dialog.Text='Предупреждение о риске'
+        $dialog.StartPosition='CenterParent'
+        $dialog.Font=$script:form.Font
+        $dialog.MinimizeBox=$false; $dialog.MaximizeBox=$false
+        $dialog.ClientSize=[Drawing.Size]::new(560,270)
+        $dialog.MinimumSize=[Drawing.Size]::new(440,270)
+        $dialog.Padding=[Windows.Forms.Padding]::new(14)
+        $notice=[Windows.Forms.TextBox]::new()
+        $notice.Multiline=$true; $notice.ReadOnly=$true; $notice.ScrollBars='Vertical'
+        $notice.BorderStyle='None'; $notice.Dock='Fill'; $notice.TabStop=$false
+        $notice.Text="$action — $($item.Package)`r`n`r`n$($item.Detail)`r`n`r`nВосстановление может потребовать сброса телефона. Добавить действие в план?"
+        $buttons=[Windows.Forms.FlowLayoutPanel]::new()
+        $buttons.Dock='Bottom'; $buttons.AutoSize=$true; $buttons.FlowDirection='RightToLeft'
+        $no=Button 'Нет, оставить' {} 150
+        $yes=Button 'Да, добавить' {} 150
+        $no.DialogResult='No'; $yes.DialogResult='Yes'
+        $buttons.Controls.Add($no); $buttons.Controls.Add($yes)
+        $dialog.Controls.Add($notice); $dialog.Controls.Add($buttons)
+        $dialog.AcceptButton=$no; $dialog.CancelButton=$no; $dialog.ActiveControl=$no
+        if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){
+            $dialog.Add_Shown({
+                $script:warningCount++
+                if($script:warningAnswer){$yes.PerformClick()}else{$no.PerformClick()}
+            })
+        }
+        return ($dialog.ShowDialog($script:form) -eq 'Yes')
+    } finally {$dialog.Dispose()}
+}
+function Set-PlanAction([string]$pkg,[string]$action) {
+    if(-not $script:lookup.ContainsKey($pkg)){return}
+    if($action -eq $script:actions[$pkg]){return}
+    if(-not (Action-Allowed $pkg $action)){$action='Оставить'}
+    $item=$script:lookup[$pkg]
+    if($action -ne 'Оставить' -and $item.Warn -eq 'true'){
+        if(-not (Confirm-Package $item $action)){$action='Оставить'}
+    }
+    $script:actions[$pkg]=$action
+}
+function Sync-ActionCell($row) {
+    $pkg=[string]$row.Cells['Package'].Value
+    $cell=$row.Cells['Action']
+    Set-PlanAction $pkg ([string]$cell.Value)
+    if($cell.Value -ne $script:actions[$pkg]){$cell.Value=$script:actions[$pkg]}
+}
 function Commit-Grid {
-    if ($script:grid -and $script:grid.Columns.Contains('Action')) { [void]$script:grid.EndEdit(); foreach($r in $script:grid.Rows) { $p=[string]$r.Cells['Package'].Value; if($script:lookup.ContainsKey($p)) { $script:actions[$p]=[string]$r.Cells['Action'].Value } } }
+    if ($script:grid -and $script:grid.Columns.Contains('Action')) {
+        [void]$script:grid.EndEdit()
+        foreach($row in $script:grid.Rows){Sync-ActionCell $row}
+    }
 }
 function Recommend([string]$group='') {
     foreach ($c in $script:catalog) {
         if ($group -and $c.Group -ne $group) { continue }
+        if($c.Warn -eq 'true'){$script:actions[$c.Package]='Оставить'; continue}
         $a=$script:labels[$c.Recommendation]
         if ($a -eq 'Удалить' -and $script:system -cnotcontains $c.Package) { $a='Оставить' }
         if (Action-Allowed $c.Package $a) { $script:actions[$c.Package]=$a } else { $script:actions[$c.Package]='Оставить' }
@@ -647,15 +698,20 @@ function Show-Page {
             $c=New-Object System.Windows.Forms.DataGridViewComboBoxColumn; $c.Name='Action'; $c.HeaderText='Действие'; $c.Width=130; [void]$c.Items.AddRange([object[]]@('Оставить','Отключить','Удалить')); [void]$g.Columns.Add($c)
             Column $g 'Rec' 'Рекомендация' 145
             foreach($item in @($script:catalog | Where-Object {$_.Group -eq $group})){
-                $p=$item.Package; $locked=($item.Locked -eq 'true' -or $script:installed -cnotcontains $p -or $p -eq $script:launcherPackage)
-                $rec=$script:labels[$item.Recommendation]; if($item.Locked -eq 'true'){$rec+=' (защита)'}; if($script:uad.ContainsKey($p)){$rec+=' / UAD: '+[string]$script:uad[$p].removal}
+                $p=$item.Package; $locked=($script:installed -cnotcontains $p -or $p -eq $script:launcherPackage)
+                $rec=$script:labels[$item.Recommendation]; if($item.Warn -eq 'true'){$rec+=' (риск)'}; if($script:uad.ContainsKey($p)){$rec+=' / UAD: '+[string]$script:uad[$p].removal}
                 if($item.Recommendation -eq 'uninstall' -and $script:system -cnotcontains $p -and $script:installed -ccontains $p){$rec='Оставить (не системный)'}
                 if($locked){$script:actions[$p]='Оставить'}
                 $idx=$g.Rows.Add([object[]]@($p,$item.Description,$item.Detail,(State-Label $p),$script:actions[$p],$rec)); $row=$g.Rows[$idx]
                 if($locked){$row.Cells['Action'].ReadOnly=$true;$row.DefaultCellStyle.ForeColor=[System.Drawing.Color]::DimGray}
                 elseif($script:system -cnotcontains $p){$cell=$row.Cells['Action']; if($cell.Value -eq 'Удалить'){$cell.Value='Оставить'}; $cell.Items.Clear(); [void]$cell.Items.AddRange([object[]]@('Оставить','Отключить'))}
             }
-            $bar=Add-TopBar; $bar.Controls.Add((Button 'По рекомендациям' {Commit-Grid; Recommend ($script:groups[$script:step-2]); Show-Page} 185)); $bar.Controls.Add((Button 'Оставить весь блок' {Commit-Grid; $gr=$script:groups[$script:step-2]; foreach($x in $script:catalog){if($x.Group -eq $gr){$script:actions[$x.Package]='Оставить'}}; Show-Page} 190)); $null=Add-Text 'Выбери действие в выпадающем списке. Защищённые и отсутствующие пакеты недоступны. «Далее» сохраняет выбор, но не меняет телефон. Назначение закрытых служб может зависеть от прошивки.' 64
+            # Attach after population so rebuilding a page never prompts again.
+            $g.Add_CellValueChanged({param($sender,$eventArgs)
+                if($eventArgs.RowIndex -lt 0 -or $eventArgs.ColumnIndex -ne $sender.Columns['Action'].Index){return}
+                Sync-ActionCell $sender.Rows[$eventArgs.RowIndex]
+            })
+            $bar=Add-TopBar; $bar.Controls.Add((Button 'По рекомендациям' {Commit-Grid; Recommend ($script:groups[$script:step-2]); Show-Page} 185)); $bar.Controls.Add((Button 'Оставить весь блок' {Commit-Grid; $gr=$script:groups[$script:step-2]; foreach($x in $script:catalog){if($x.Group -eq $gr){$script:actions[$x.Package]='Оставить'}}; Show-Page} 190)); $null=Add-Text 'Выбери действие в выпадающем списке. Для пакетов с пометкой «риск» появится предупреждение. «Далее» сохраняет выбор, но не меняет телефон. Назначение закрытых служб может зависеть от прошивки.' 64
         } elseif($script:step -eq $script:inventoryStep){
             $script:title.Text='Оставшиеся приложения'
             $g=New-Grid; $script:grid=$g; Column $g 'Package' 'Идентификатор пакета' 320; Column $g 'Type' 'Тип' 150; Column $g 'State' 'Состояние' 130; Column $g 'UAD' 'База UAD-NG (справочно)' 450 $true
@@ -682,7 +738,7 @@ function Show-Page {
         if(-not $script:busy -and -not $script:gridError){Status 'Готово. Изменения только после подтверждения.'}
     } finally {$script:body.ResumeLayout($true);$script:form.ResumeLayout($true)}
 }
-Log 'START OPPO Cleaner v1.3'; Show-Page
+Log 'START OPPO Cleaner v1.3.1'; Show-Page
 if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){
     # Render every page with synthetic inventory only; never run device commands.
     try {
@@ -697,7 +753,7 @@ if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){
         if(@($script:actions.Values | Where-Object {$_ -eq 'Отключить'}).Count -ne 9){throw 'Unexpected automatic profile'}
         if($env:GITHUB_ACTIONS -eq 'true'){$script:form.Show()}
         else{$script:form.Opacity=0; $script:form.ShowInTaskbar=$false; $script:form.Show()}
-        $seen=0
+        $seen=0; $warned=0; $script:warningCount=0
         foreach($size in @([Drawing.Size]::new(1380,820),[Drawing.Size]::new(900,620))){
             $script:form.Size=$size
             for($i=0;$i -le $script:finishStep;$i++){
@@ -719,7 +775,11 @@ if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){
                     }
                     foreach($row in $script:grid.Rows){
                         $pkg=$row.Cells['Package'].Value
-                        if($script:lookup[$pkg].Locked -eq 'true' -and -not $row.Cells['Action'].ReadOnly){throw "Unlocked $pkg"}
+                        if($script:lookup[$pkg].Warn -eq 'true'){
+                            $cell=$row.Cells['Action']
+                            if($cell.ReadOnly -or $cell.Value -ne 'Оставить' -or -not $cell.Items.Contains('Удалить') -or -not $cell.Items.Contains('Отключить')){throw "Manual choice unavailable for $pkg"}
+                            $warned++
+                        }
                         $seen++
                     }
                     Commit-Grid
@@ -729,6 +789,21 @@ if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){
             }
         }
         if($seen -ne 234){throw 'Incomplete package coverage'}
+        if($warned -ne 102 -or $script:warningCount){throw 'Expected 51 manual-only warnings at each size and no automatic prompts'}
+        $script:step=2+[array]::IndexOf($script:groups,$script:lookup['com.oplus.locationproxy'].Group)
+        Show-Page
+        $testRow=$script:grid.Rows | Where-Object {$_.Cells['Package'].Value -ceq 'com.oplus.locationproxy'}
+        $testCell=$testRow.Cells['Action']
+        $script:warningAnswer=$false; $testCell.Value='Отключить'
+        if($script:warningCount -ne 1 -or $testCell.Value -ne 'Оставить' -or $script:actions['com.oplus.locationproxy'] -ne 'Оставить'){throw 'Warning cancellation failed'}
+        $script:warningAnswer=$true; $testCell.Value='Отключить'
+        if($script:warningCount -ne 2 -or $script:actions['com.oplus.locationproxy'] -ne 'Отключить'){throw 'Warning confirmation failed'}
+        $testCell.Value='Удалить'
+        $script:next.PerformClick(); $script:back.PerformClick()
+        if($script:warningCount -ne 3 -or $script:actions['com.oplus.locationproxy'] -ne 'Удалить'){throw 'Changed action or page navigation failed'}
+        Recommend
+        if($script:actions['com.oplus.locationproxy'] -ne 'Оставить'){throw 'High-risk action entered recommended plan'}
+        Write-Output 'PASS: 51 editable warning rows, actual No/Yes dialog clicks, disable, uninstall, navigation and profile reset'
         $script:step=2; Show-Page
         $script:grid.Rows[0].Cells['Action'].Value='Оставить'
         $script:next.PerformClick(); $script:back.PerformClick()
@@ -736,7 +811,7 @@ if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){
         $script:step=$script:inventoryStep; Show-Page
         $script:search.Text='com.facebook.appmanager'
         if($script:grid.Rows.Count -ne 1){throw 'Inventory filter failed'}
-        Write-Output 'PASS: visible layout 1380x820 + 900x620, 117 packages, six columns, locks, navigation, search and contextual help'
+        Write-Output 'PASS: visible layout 1380x820 + 900x620, 117 packages, six columns, warnings, navigation, search and contextual help'
         $script:errors=@(1..117 | ForEach-Object {
             [pscustomobject]@{Package='com.facebook.appmanager';Action='Отключить';Attempt=$_;Stage=17;ExitCode=1;Stdout='SECRET DEVICE';Stderr='SecurityException C:\Users\SECRET\log';Error='SECRET@example.org';Command='adb -s SECRET';Before=@{Installed=$true;Enabled=1}}
         })

@@ -8,6 +8,11 @@ foreach($definition in $ast.FindAll({param($n) $n -is [Management.Automation.Lan
     if($definition.Name -notin @('Invoke-Adb','Status')){Invoke-Expression $definition.Extent.Text}
 }
 function Status($message){}
+function Confirm-Package($item,[string]$action){
+    $script:prompted+=($item.Package+' '+$action)
+    return $script:answer
+}
+$script:prompted=@()
 $script:catalog=@(($source -split '\r?\n' | Where-Object {$_ -match '^(Group\tPackage\t|\d\d .+\t)'}) | ConvertFrom-Csv -Delimiter ([char]9))
 if($script:catalog.Count -ne 117){throw 'Incomplete profile'}
 $script:labels=@{disable='Отключить';keep='Оставить';uninstall='Удалить'}
@@ -79,7 +84,9 @@ try{
     if(!$script:eligible -or $script:launcherPackage -ne 'com.android.launcher'){throw 'Target profile rejected'}
     Recommend
     $script:actions['com.netflix.mediaclient']='Удалить'
-    $script:actions['com.oplus.locationproxy']='Отключить'
+    $script:answer=$false
+    Set-PlanAction 'com.oplus.locationproxy' 'Отключить'
+    if($script:prompted.Count -ne 1 -or $script:actions['com.oplus.locationproxy'] -ne 'Оставить'){throw 'Declined action remained in plan'}
     $script:actions['com.extra.unknown']='Удалить'
     $original=$script:phoneState.Clone()
     Apply-Plan
@@ -87,11 +94,21 @@ try{
     Restore-Journal $script:journal
     if($script:errors.Count){throw ($script:errors | ConvertTo-Json -Compress)}
     foreach($key in $original.Keys){if($original[$key] -ne $script:phoneState[$key]){throw "Restore mismatch $key"}}
+    $script:answer=$true
+    Set-PlanAction 'com.oplus.locationproxy' 'Отключить'
+    Set-PlanAction 'com.oplus.engineercamera' 'Удалить'
+    if($script:prompted.Count -ne 3 -or $script:mutations -ne 10){throw 'Warning or deferred application failed'}
+    Apply-Plan
+    if($script:errors.Count -or $script:mutations -ne 12 -or $script:phoneState['com.oplus.locationproxy'] -ne 3 -or $script:phoneState['com.oplus.engineercamera'] -ne -1){throw 'Confirmed manual changes not applied'}
+    Restore-Journal $script:journal
+    if($script:errors.Count){throw 'Manual rollback reported errors'}
+    foreach($key in $original.Keys){if($original[$key] -ne $script:phoneState[$key]){throw "Manual rollback mismatch $key"}}
+    Write-Host 'PASS: decline, confirm, apply and restore both types of manual changes on simulated packages'
     $script:actions['com.facebook.services']='Удалить'
     $script:deviceId='OPPO456'
     $rejected=$false
     try{Apply-Plan}catch{$rejected=$true}
-    if(!$rejected -or $script:mutations -ne 10){throw 'Changed target accepted'}
+    if(!$rejected -or $script:mutations -ne 12){throw 'Changed target accepted'}
     Scan
     if($script:actions['com.facebook.services'] -ne 'Оставить'){throw 'Plan followed changed device'}
     Write-Host 'PASS: simulated CPH2159 scan, unsupported profiles, 9 disables + 1 removal, disk journal, full rollback and device switch'

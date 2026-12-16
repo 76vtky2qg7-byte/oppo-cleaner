@@ -10,9 +10,15 @@ $packages=@($rows | ForEach-Object {($_ -split '\t')[1]})
 Require ($rows.Count -eq 117) 'Unexpected catalog size'
 Require (@($packages | Select-Object -Unique).Count -eq 117) 'Duplicate package'
 Require (@($rows | ForEach-Object {($_ -split '\t')[0]} | Select-Object -Unique).Count -eq 13) 'Unexpected group count'
+$warnings=@($rows | Where-Object {($_ -split '\t')[5] -eq 'true'})
+Require ($warnings.Count -eq 51) 'Unexpected warning count'
+foreach($line in $warnings){
+    $fields=$line -split '\t'
+    Require ($fields[4] -eq 'keep' -and $fields[6].Length -ge 30) ('Unsafe recommendation or missing warning for '+$fields[1])
+}
 foreach($p in @('com.coloros.childrenspace','com.google.android.accessibility.switchaccess','com.qualcomm.location','com.qualcomm.qti.ims','com.oplus.locationproxy','com.qti.confuridialer','com.coloros.ocs.opencapabilityservice','com.oplus.engineercamera','com.heytap.mcs','com.oplus.securitykeyboard')){
     $line=@($rows | Where-Object {($_ -split '\t')[1] -eq $p})
-    Require ($line.Count -eq 1 -and ($line[0] -split '\t')[4] -eq 'keep' -and ($line[0] -split '\t')[5] -eq 'true') ('Missing safety lock: '+$p)
+    Require ($line.Count -eq 1 -and ($line[0] -split '\t')[4] -eq 'keep' -and ($line[0] -split '\t')[5] -eq 'true') ('Missing manual warning: '+$p)
 }
 Require ($source -notmatch '\$script:home\b') 'Read-only HOME conflict'
 Require (@($rows | Where-Object {($_ -split "`t")[4] -eq 'uninstall'}).Count -eq 0) 'Automatic profile must be reversible'
@@ -136,5 +142,5 @@ try{
     $threw=$false
     try {Apply-Plan} catch {$threw=$true}
     Require ($threw -and $script:called.Count -eq 0) 'Mutation occurred without rollback record'
-    Write-Host 'PASS: parse, catalog, safety locks, continue-on-error, logs, journal failure protection'
+    Write-Host 'PASS: parse, catalog, manual warnings, continue-on-error, logs, journal failure protection'
 } finally {Remove-Item -LiteralPath $script:store -Recurse -Force}
