@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: oppo-cleaner-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -35,8 +39,18 @@ jobs:
           $upstream='https://raw.githubusercontent.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation/v1.3.1'
           Invoke-WebRequest -UseBasicParsing -Uri "$upstream/resources/assets/uad_lists.json" -OutFile payload-build\uad_lists.json
           Invoke-WebRequest -UseBasicParsing -Uri "$upstream/LICENSE" -OutFile payload-build\third-party\UAD-LICENSE.txt
-          $db=Get-Content payload-build\uad_lists.json -Raw -Encoding UTF8 | ConvertFrom-Json
-          if(@($db.PSObject.Properties).Count -lt 100){throw 'Incomplete upstream UAD database'}
+          $tokens=$null; $parseErrors=$null
+          $ast=[System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path payload\wizard.ps1).Path,[ref]$tokens,[ref]$parseErrors)
+          if($parseErrors.Count){throw ($parseErrors | Out-String)}
+          $reader=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Read-UadDatabase'},$true)
+          if(-not $reader){throw 'Missing UAD reader'}
+          Invoke-Expression $reader.Extent.Text
+          $db=Read-UadDatabase (Resolve-Path payload-build\uad_lists.json).Path
+          if($db.Count -lt 100){throw 'Incomplete upstream UAD database'}
+          foreach($key in @('com.qualcomm.qti.uceShimService','com.qualcomm.qti.uceshimservice')){
+            if(-not $db.ContainsKey($key)){throw "Missing case-sensitive UAD record: $key"}
+          }
+          Write-Host "PASS: actual UAD database, $($db.Count) package records"
           'Source: https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation/tree/v1.3.1' | Set-Content payload-build\third-party\UAD-SOURCE.txt -Encoding UTF8
           Get-FileHash payload-build\uad_lists.json -Algorithm SHA256 | Format-List | Out-String | Add-Content payload-build\third-party\UAD-SOURCE.txt -Encoding UTF8
           Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -51,17 +65,22 @@ jobs:
           $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
           & $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll /resource:payload.zip,payload.zip /out:dist\OPPO-Cleaner.exe launcher\Program.cs
           if($LASTEXITCODE -ne 0){throw 'EXE compilation failed'}
-      - name: Self-test extracted ADB without external tools
+      - name: Self-test embedded ADB and all GUI pages
         shell: powershell
         run: |
           $ErrorActionPreference='Stop'
           $env:Path="$env:SystemRoot\System32;$env:SystemRoot"
+          $temp=[IO.Path]::GetTempPath()
+          Remove-Item (Join-Path $temp 'oppo-cleaner-selftest-ok.txt'),(Join-Path $temp 'oppo-cleaner-selftest-error.txt') -ErrorAction SilentlyContinue
           $p=Start-Process -FilePath (Resolve-Path dist\OPPO-Cleaner.exe).Path -ArgumentList '--self-test' -Wait -PassThru
           if($p.ExitCode -ne 0){
             $log=Join-Path ([IO.Path]::GetTempPath()) 'oppo-cleaner-selftest-error.txt'
             if(Test-Path $log){Get-Content $log}
             throw "Single-executable self-test failed: $($p.ExitCode)"
           }
+          $smoke=Join-Path $temp 'oppo-cleaner-selftest-ok.txt'
+          if(-not (Test-Path $smoke)){throw 'Missing GUI test result'}
+          Get-Content $smoke
           Get-FileHash dist\OPPO-Cleaner.exe -Algorithm SHA256 | Format-List
       - name: Upload tested EXE
         uses: actions/upload-artifact@v4
