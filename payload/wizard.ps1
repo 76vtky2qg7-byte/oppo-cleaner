@@ -715,7 +715,12 @@ function Send-HelpPrompt([string]$prompt) {
     [System.Windows.Forms.Clipboard]::SetDataObject($prompt,$true,10,100)
     $url='https://chatgpt.com/'
     if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){
-        if([Windows.Forms.Clipboard]::GetText() -cne $prompt){throw 'Clipboard mismatch'}
+        for($attempt=0;$attempt -lt 5;$attempt++){
+            $script:testClipboard=[Windows.Forms.Clipboard]::GetText()
+            if($script:testClipboard -or $attempt -eq 4){break}
+            Start-Sleep -Milliseconds 50
+        }
+        if($script:testClipboard -cne $prompt){throw "Clipboard mismatch on page $script:step, expected $($prompt.Length), read $($script:testClipboard.Length)"}
         $script:testUrl=$url
         return
     }
@@ -771,14 +776,14 @@ function Run-Plan([switch]$RetryFailed){
 function Open-Help {
     Commit-Grid
     $ctx='Мастер OPPO Cleaner. Работаю на Windows через ADB. Нужны стабильные GPS, связь, камера, уведомления и системная безопасность. Не предлагай root, разблокировку загрузчика, отключение защиты или массовое удаление неизвестных пакетов.'
-    if($script:info){$ctx+=' Совместимость — '+$script:level+'. '+$script:deviceProfile.name+' '+$script:deviceProfile.id}
+    if($script:info){$ctx+=' Совместимость — '+$script:level+'. '+$script:deviceProfile.name+' '+$script:deviceProfile.id; if($script:eligible){$ctx+=' Android '+$script:info.Android+' ColorOS '+$script:info.ROM}}
     $ask=''
     if($script:step -eq 0){$ask='Объясни по одному шагу, как включить отладку USB, подключить кабель и разрешить ADB. Не предлагай скачивать другие программы.'}
     elseif($script:step -eq 1){$ask='Помоги разобраться с обнаружением ADB: device, unauthorized, offline, проверкой модели и версии. Дай одну диагностическую команду за раз, без изменения системы.'}
     elseif($script:step -ge 2 -and $script:step -lt $script:inventoryStep){$ask='Разбери блок '+$script:groups[$script:step-2]+'. Объясни назначение пакетов и зависимости, предложи обратимые действия. Не называй неизвестные пакеты телеметрией без источника.'; if($script:grid -and $script:grid.CurrentRow){$p=[string]$script:grid.CurrentRow.Cells['Package'].Value; if($script:lookup.ContainsKey($p)){$ask+=' Выбранный пакет: '+$p+'. Описание: '+$script:lookup[$p].Description+'. Подробности: '+$script:lookup[$p].Detail+' Выбранное действие: '+$script:actions[$p]+'.'}}}
     elseif($script:step -eq $script:inventoryStep){$ask='Помоги идентифицировать лишнее приложение по имени пакета. Объясни, как отличить установленный пакет от серого рекламного ярлыка. Не удаляй неизвестные системные службы.'; if($script:grid -and $script:grid.CurrentRow){$p=[string]$script:grid.CurrentRow.Cells['Package'].Value; if($script:lookup.ContainsKey($p)){$ask+=' Пакет: '+$p+'.'}else{$ask+=' Неизвестный идентификатор скрыт.'}}}
     elseif($script:step -eq $script:reviewStep){$ask='Помоги понять ошибки pm uninstall / disable-user и проверку результата через dumpsys package User 0. Учитывай, что ColorOS может запретить операции. Не обходи защиту.'}
-    elseif($script:step -eq $script:desktopStep){$ask='Как убрать серые заглушки, рекомендации, Google Discover и ненужные виджеты с рабочего стола ColorOS 13? Лаунчер не удалять. Объясни безопасные настройки и ограничения сброса лаунчера.'}
+    elseif($script:step -eq $script:desktopStep){$ask='Как убрать серые заглушки, рекомендации, Google Discover и ненужные виджеты с рабочего стола ColorOS? Лаунчер не удалять. Объясни безопасные настройки и ограничения сброса лаунчера.'}
     else{$ask='Составь безопасную проверку после очистки: GPS, мобильная сеть, звонки, камера, уведомления, батарея. Объясни выборочное восстановление служб из журналов или файла OPPO Cleaner. Предупреди о потере данных при полном сбросе.'}
     $prompt=$ctx+"`n`n"+$ask
     Send-HelpPrompt $prompt
@@ -908,8 +913,9 @@ if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){
                     }
                     Commit-Grid
                 }
+                $script:testClipboard=''; $script:testUrl=''
                 Open-Help
-                if($script:testUrl -cne 'https://chatgpt.com/' -or [Windows.Forms.Clipboard]::GetText().Length -lt 100){throw "Help failed on page $i"}
+                if($script:testUrl -cne 'https://chatgpt.com/' -or $script:testClipboard.Length -lt 100){throw "Help failed on page $i"}
             }
         }
         $script:nav.Controls[6].PerformClick()
@@ -963,9 +969,9 @@ if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){
             [pscustomobject]@{Package='com.facebook.appmanager';Action='Отключить';Attempt=$_;Stage=17;ExitCode=1;Stdout='SECRET DEVICE';Stderr='SecurityException C:\Users\SECRET\log';Error='SECRET@example.org';Command='adb -s SECRET';Before=@{Installed=$true;Enabled=1}}
         })
         Open-ErrorHelp $script:errors[0]
-        if([Windows.Forms.Clipboard]::GetText() -match 'SECRET'){throw 'Single prompt leaked data'}
+        if($script:testClipboard -match 'SECRET'){throw 'Single prompt leaked data'}
         Open-AllErrorHelp
-        $copied=[Windows.Forms.Clipboard]::GetText()
+        $copied=$script:testClipboard
         if($copied.Length -lt 10000 -or $copied -match 'SECRET' -or $copied -notmatch '"Attempt":117' -or $script:testUrl -cne 'https://chatgpt.com/'){throw 'Invalid aggregate clipboard content'}
         Write-Output ('PASS: private clipboard, '+$copied.Length+' characters, 117 errors, clean ChatGPT URL')
         Write-Output ('PASS: GUI construction, '+($script:finishStep+1)+' pages, UAD records '+$script:uad.Count)
