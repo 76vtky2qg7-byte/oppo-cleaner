@@ -33,6 +33,10 @@ jobs:
         shell: powershell
         run: |
           Add-Type -AssemblyName System.Windows.Forms
+          $endpoint=(Get-Content worker/endpoint.txt -Raw).Trim()
+          $health=Invoke-WebRequest -UseBasicParsing -Uri ($endpoint -replace '/v1/feedback$','/health') -MaximumRedirection 0
+          if ($health.StatusCode -ne 200) {throw 'Worker health check failed'}
+          Write-Host 'PASS: Worker health 200'
           . .\payload\feedback.ps1
           $script:feedback=[IO.File]::ReadAllText((Resolve-Path payload/feedback.json).Path) | ConvertFrom-Json
           $json=Feedback-Json (Feedback-Device) $feedback.results[5] @($feedback.stages[11]) "Automated delivery check. Synthetic data only." $false

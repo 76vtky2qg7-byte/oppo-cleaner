@@ -30,10 +30,14 @@ jobs:
         with:
           node-version: 24
       - name: Test Worker against desktop JSON and bundle without credentials
-        shell: bash
+        shell: pwsh
         run: |
           node --test worker/index.test.mjs
-          npx --yes wrangler@4.174.0 deploy --dry-run --config worker/wrangler.toml --outdir ../worker-build
+          if ($LASTEXITCODE) {throw 'Worker tests failed'}
+          npm install --prefix "$env:RUNNER_TEMP/cf" --no-audit --no-fund wrangler@4.174.0
+          if ($LASTEXITCODE) {throw 'Wrangler installation failed'}
+          & "$env:RUNNER_TEMP/cf/node_modules/.bin/wrangler.cmd" deploy --dry-run --config worker/wrangler.toml --outdir ../worker-build
+          if ($LASTEXITCODE) {throw 'Worker bundle failed'}
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
