@@ -14,7 +14,7 @@ foreach($p in @('com.coloros.childrenspace','com.google.android.accessibility.sw
     $line=@($rows | Where-Object {($_ -split '\t')[1] -eq $p})
     Require ($line.Count -eq 1 -and ($line[0] -split '\t')[4] -eq 'keep' -and ($line[0] -split '\t')[5] -eq 'true') ('Missing safety lock: '+$p)
 }
-foreach($name in @('Apply-Plan','Record-Failure','Log','Save-Journal')){
+foreach($name in @('Read-UadDatabase','Apply-Plan','Record-Failure','Log','Save-Journal')){
     $fn=$ast.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name},$true)
     Require ($null -ne $fn) ('Function missing: '+$name)
     Invoke-Expression $fn.Extent.Text
@@ -33,6 +33,13 @@ function Phone([string[]]$Tokens){
 $script:store=Join-Path ([IO.Path]::GetTempPath()) ('oppo-cleaner-test-'+[guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($script:store)
 try{
+    $fixture=Join-Path $script:store 'uad-fixture.json'
+    '{"com.qualcomm.qti.uceShimService":{"removal":"Upper","description":"first"},"com.qualcomm.qti.uceshimservice":{"removal":"Lower","description":"second"}}' | Set-Content -LiteralPath $fixture -Encoding UTF8
+    $index=Read-UadDatabase $fixture
+    Require ($index.Count -eq 2) 'UAD package names must retain case'
+    Require ($index['com.qualcomm.qti.uceShimService'].removal -eq 'Upper') 'Uppercase UAD entry lost'
+    Require ($index['com.qualcomm.qti.uceshimservice'].removal -eq 'Lower') 'Lowercase UAD entry lost'
+    Write-Host 'PASS: UAD case-sensitive JSON fixture'
     $script:log=Join-Path $script:store 'wizard.log'
     $script:errorLog=Join-Path $script:store 'errors.jsonl'
     $script:info=[pscustomobject]@{Model='CPH2159';Android='13';ROM='13.0.0'}
