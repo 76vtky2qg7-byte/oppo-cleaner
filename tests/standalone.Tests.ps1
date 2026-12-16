@@ -40,7 +40,18 @@ function Find-Control([string]$label){
 }
 $help=Find-Control 'Помощь ChatGPT'
 if(!$help){throw 'Missing ChatGPT button'}
-$help.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+# On non-interactive Windows desktops the native WinForms button does not
+# always advertise InvokePattern. Send BM_CLICK to this button's own HWND.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class ButtonDriver {
+    [DllImport("user32.dll", SetLastError=true)]
+    public static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wparam, IntPtr lparam);
+}
+'@
+$handle=[IntPtr]$help.Current.NativeWindowHandle
+if($handle -eq [IntPtr]::Zero -or ![ButtonDriver]::PostMessage($handle,0x00F5,[IntPtr]::Zero,[IntPtr]::Zero)){throw 'Failed to click the help button'}
 $watch.Restart()
 do {
     Start-Sleep -Milliseconds 250

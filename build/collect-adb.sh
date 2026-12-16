@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export LC_ALL=C
 mkdir -p payload-build/third-party/msys2-licenses
 collect() {
   local name="$1"
@@ -20,7 +21,13 @@ collect adb.exe
 collect AdbWinApi.dll
 collect AdbWinUsbApi.dll
 pacman -Q > payload-build/third-party/msys2-package-versions.txt
-cp -a /ucrt64/share/licenses/. payload-build/third-party/msys2-licenses/
+# Include notices from precisely the packages that own the copied binaries.
+awk '{print $(NF-1)}' payload-build/third-party/adb-components.txt | sort -u > payload-build/third-party/adb-packages.txt
+while IFS= read -r package; do
+  licenses="/ucrt64/share/licenses/${package#mingw-w64-ucrt-x86_64-}"
+  if [[ ! -d "$licenses" ]]; then echo "Missing licenses for $package" >&2; exit 1; fi
+  cp -a "$licenses" payload-build/third-party/msys2-licenses/
+done < payload-build/third-party/adb-packages.txt
 printf '%s\n' \
   'ADB / Windows build: MSYS2 mingw-w64-ucrt-x86_64-android-tools' \
   'Package metadata and source archives: https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-android-tools' \

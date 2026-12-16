@@ -24,6 +24,7 @@ jobs:
           if ($PSVersionTable.PSVersion.Major -ne 5 -or $PSVersionTable.PSVersion.Minor -ne 1 -or ![Environment]::Is64BitProcess) {throw 'Expected Windows PowerShell 5.1 x64'}
           Write-Host "PASS: Windows PowerShell $($PSVersionTable.PSVersion) x64"
           & .\tests\wizard.Tests.ps1
+          & .\tests\profile.Tests.ps1
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
