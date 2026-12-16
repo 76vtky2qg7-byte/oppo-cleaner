@@ -3,7 +3,7 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 $script:base = if($env:OPPO_CLEANER_HOME){$env:OPPO_CLEANER_HOME}elseif($env:RENO5_WIZARD){Split-Path -Parent $env:RENO5_WIZARD}else{$PSScriptRoot}
-$script:store = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Reno5Wizard'
+$script:store = if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){Join-Path ([IO.Path]::GetTempPath()) ('OPPOCleaner-smoke-'+[guid]::NewGuid().ToString('N'))}else{Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Reno5Wizard'}
 [void][IO.Directory]::CreateDirectory($script:store)
 $script:adb = $null; $script:serial = $null; $script:info = $null; $script:eligible = $false
 $script:installed = @(); $script:disabled = @(); $script:system = @(); $script:third = @(); $script:home = ''
@@ -371,7 +371,7 @@ $script:kicker=New-Object System.Windows.Forms.Label; $script:kicker.Location=Ne
 $script:title=New-Object System.Windows.Forms.Label; $script:title.Location=New-Object System.Drawing.Point(20,36); $script:title.Size=New-Object System.Drawing.Size(1050,44); $script:title.Font=New-Object System.Drawing.Font('Segoe UI',20,[System.Drawing.FontStyle]::Bold); $script:title.ForeColor=[System.Drawing.Color]::White; $head.Controls.Add($script:title)
 $script:body=New-Object System.Windows.Forms.Panel; $script:body.Dock='Fill'; $script:body.Padding=New-Object System.Windows.Forms.Padding(16,10,16,10); $layout.Controls.Add($script:body,0,1)
 $script:status=New-Object System.Windows.Forms.Label; $script:status.Dock='Fill'; $script:status.Padding=New-Object System.Windows.Forms.Padding(16,4,0,0); $script:status.ForeColor=[System.Drawing.Color]::FromArgb(60,79,97); $layout.Controls.Add($script:status,0,2)
-$script:nav=New-Object System.Windows.Forms.FlowLayoutPanel; $nav=$script:nav; $nav.Dock='Fill'; $nav.Padding=New-Object System.Windows.Forms.Padding(10,8,8,5); $nav.WrapContents=$false; $layout.Controls.Add($nav,0,3)
+$script:nav=New-Object System.Windows.Forms.FlowLayoutPanel; $nav=$script:nav; $nav.Dock='Fill'; $nav.Padding=New-Object System.Windows.Forms.Padding(10,8,8,5); $nav.WrapContents=$false; $nav.AutoScroll=$true; $layout.Controls.Add($nav,0,3)
 function Button([string]$text,[scriptblock]$onClick,[int]$width=150) {
     $b=New-Object System.Windows.Forms.Button; $b.Text=$text; $b.Width=$width; $b.Height=36; $b.Margin=New-Object System.Windows.Forms.Padding(5,3,5,3); $b.FlatStyle='System'; $b.Add_Click($onClick); return $b
 }
@@ -444,8 +444,8 @@ function Send-HelpPrompt([string]$prompt) {
     if($env:USERPROFILE){$prompt=$prompt.Replace($env:USERPROFILE,'[папка пользователя]')}
     $prompt=[regex]::Replace($prompt,'[A-Za-z0-9_.:-]+(?=\t(?:device|unauthorized|offline|recovery|sideload)\b)','[серийный номер скрыт]')
     [System.Windows.Forms.Clipboard]::SetText($prompt)
-    $url='https://chatgpt.com/?q='+[Uri]::EscapeDataString($prompt)
-    if($url.Length -gt 7000){$url='https://chatgpt.com/'}
+    $url='https://chatgpt.com/'
+    if($prompt.Length -le 2000){$candidate=$url+'?q='+[Uri]::EscapeDataString($prompt); if($candidate.Length -le 7000){$url=$candidate}}
     Start-Process $url
     Status 'Открыт браузер; промпт в буфере. Если не подставился, вставьте Ctrl+V. Отправьте после проверки.'
 }
@@ -563,4 +563,30 @@ function Show-Page {
     } finally {$script:body.ResumeLayout($true);$script:form.ResumeLayout($true)}
 }
 Log 'START OPPO Cleaner v1.2'; Show-Page
+if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){
+    # Render every page with synthetic inventory only; never run device commands.
+    try {
+        if(-not $script:adb -or $script:uad.Count -lt 100){throw 'Missing embedded resources'}
+        $script:info=[pscustomobject]@{Model='CPH2159';Android='13';ROM='V13.0.0';User='0'}
+        $script:eligible=$true
+        $script:installed=@($script:catalog | ForEach-Object {$_.Package})
+        $script:system=@($script:installed); $script:third=@(); $script:disabled=@()
+        $script:home='com.android.launcher'
+        Recommend
+        for($i=0;$i -le $script:finishStep;$i++){
+            $script:step=$i
+            Show-Page
+            $script:form.PerformLayout()
+            if($script:step -ge 2 -and $script:step -lt $script:inventoryStep){
+                if(-not $script:grid -or $script:grid.Rows.Count -eq 0 -or -not $script:grid.Columns.Contains('Detail')){throw ('Invalid package page '+$i)}
+                Commit-Grid
+            }
+        }
+        Write-Output ('PASS: GUI construction, '+($script:finishStep+1)+' pages, UAD records '+$script:uad.Count)
+    } finally {
+        $script:form.Dispose()
+        Remove-Item -LiteralPath $script:store -Recurse -Force
+    }
+    return
+}
 [void]$script:form.ShowDialog(); Log 'END'; $script:form.Dispose()
