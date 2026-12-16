@@ -37,3 +37,10 @@ printf '%s\n' \
   > payload-build/third-party/NOTICE.txt
 test -s payload-build/third-party/adb-components.txt
 cat payload-build/third-party/adb-components.txt
+cp build/GCC-Runtime-Exception.txt payload-build/third-party/
+printf '%s\n' \
+  'libgcc and libstdc++: GNU GPL v3 with GCC Runtime Library Exception 3.1. GPL v3 text in UAD-LICENSE.txt.' \
+  'GCC source archives: https://ftp.gnu.org/gnu/gcc/' \
+  'Source packages and distribution patches: https://mirror.msys2.org/mingw/sources/' \
+  >> payload-build/third-party/NOTICE.txt
+find payload-build/third-party/msys2-licenses -type f -print

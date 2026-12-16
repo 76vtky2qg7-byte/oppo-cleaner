@@ -101,6 +101,7 @@ jobs:
           }
           Write-Host "PASS: $($files.Count) extracted files match embedded inputs"
           if(@(Get-ChildItem dist -File).Count -ne 1){throw 'Distribution must contain one EXE'}
+          & .\tests\standalone.Tests.ps1 -Engine $dirs[0].FullName
           Get-FileHash dist\OPPO-Cleaner.exe -Algorithm SHA256 | Format-List
       - name: Upload tested EXE
         uses: actions/upload-artifact@v4

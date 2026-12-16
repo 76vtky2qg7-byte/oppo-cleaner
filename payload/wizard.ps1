@@ -183,6 +183,8 @@ function Find-Adb {
 }
 $script:adb = Find-Adb
 function Invoke-Adb([string[]]$Tokens) {
+    if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){throw 'Device access forbidden in GUI self-test'}
+    if($script:busy){[Windows.Forms.Application]::DoEvents()}
     if (-not $script:adb -or -not (Test-Path -LiteralPath $script:adb -PathType Leaf)) { throw 'Встроенный adb.exe недоступен. Закройте и заново откройте мастер.' }
     foreach ($t in $Tokens) { if ($t -notmatch '^[A-Za-z0-9_./:=@-]+$') { throw 'Недопустимый аргумент ADB.' } }
     $publicTokens=@($Tokens); if($publicTokens.Count -ge 2 -and $publicTokens[0] -eq '-s'){$publicTokens=@($publicTokens | Select-Object -Skip 2)}
@@ -308,9 +310,10 @@ function Apply-Plan([switch]$RetryFailed) {
         foreach($f in $script:batchErrors){$retry[$f.Package]=$f.Action}
         $todo=@($todo | Where-Object {$retry[$_.Package] -eq $script:actions[$_.Package]})
     }
-    $script:batchErrors=@()
+    $script:batchErrors=@(); $script:result=''
     if ($todo.Count -eq 0) { $script:result='Нет выбранных доступных операций.'; return }
     $script:journal=Join-Path $script:store ('restore-'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff')+'-'+[guid]::NewGuid().ToString('N').Substring(0,6)+'.json')
+    $script:result='Очистка не завершена. Путь журнала восстановления — '+$script:journal
     $j=[pscustomobject]@{Version=1; Model=$script:info.Model; ROM=$script:info.ROM; Serial=$script:serial; User=0; Entries=@()}
     Save-Journal $j $script:journal
     $removed=0; $disabledCount=0; $skip=0; $fail=0; $done=0
@@ -380,6 +383,8 @@ function Restore-Journal([string]$path) {
            $e.BeforeInstalled -isnot [bool] -or -not $e.BeforeInstalled -or $e.Action -notin @('Удалить','Отключить') -or
            $e.Status -notin @('pending','uncertain','failed','ok')) { throw 'Некорректная или защищённая запись журнала.' }
     }
+    $script:result='Восстановление не завершено.'
+    $script:batchErrors=@()
     for($i=$entries.Count-1;$i -ge 0;$i--) {
         $e=$entries[$i]; $pkg=[string]$e.Package
         Assert-Device
@@ -401,6 +406,7 @@ function Restore-Journal([string]$path) {
             }
             $s=User-State $pkg
             if (-not $s.Installed -or $s.Enabled -ne [int]$e.BeforeEnabled) { throw 'Исходное состояние не подтверждено.' }
+            $script:actions[$pkg]='Оставить'
             $ok++; Log ('RESTORED '+$pkg+' enabled='+$s.Enabled)
         } catch {
             if($critical){throw}
@@ -411,6 +417,7 @@ function Restore-Journal([string]$path) {
         }
     }
     $script:result="Восстановлено/уже в исходном состоянии: $ok. Ошибок: $failed. Данные приложений не гарантируются."
+    if($failed){$script:result+=' Для повтора выберите тот же журнал через «Восстановление».'}
     Log $script:result
     Read-Inventory
 }
@@ -679,6 +686,7 @@ Log 'START OPPO Cleaner v1.3'; Show-Page
 if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){
     # Render every page with synthetic inventory only; never run device commands.
     try {
+        if($env:GITHUB_ACTIONS -ne 'true'){$previousClip=[Windows.Forms.Clipboard]::GetDataObject()}
         if(-not $script:adb -or $script:uad.Count -lt 100){throw 'Missing embedded resources'}
         $script:info=[pscustomobject]@{Model='CPH2159';Android='13';ROM='V13.0.0';User='0'}
         $script:eligible=$true
@@ -741,6 +749,9 @@ if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){
         Write-Output ('PASS: GUI construction, '+($script:finishStep+1)+' pages, UAD records '+$script:uad.Count)
     } finally {
         $script:form.Dispose()
+        if($env:GITHUB_ACTIONS -ne 'true'){
+            if($previousClip){[Windows.Forms.Clipboard]::SetDataObject($previousClip,$true,10,100)}else{[Windows.Forms.Clipboard]::Clear()}
+        }
         Remove-Item -LiteralPath $script:store -Recurse -Force
     }
     return
