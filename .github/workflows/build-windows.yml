@@ -20,7 +20,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Test wizard and simulated ADB failures
         shell: powershell
-        run: '& .\tests\wizard.Tests.ps1'
+        run: |
+          if ($PSVersionTable.PSVersion.Major -ne 5 -or $PSVersionTable.PSVersion.Minor -ne 1 -or ![Environment]::Is64BitProcess) {throw 'Expected Windows PowerShell 5.1 x64'}
+          Write-Host "PASS: Windows PowerShell $($PSVersionTable.PSVersion) x64"
+          & .\tests\wizard.Tests.ps1
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -46,7 +49,10 @@ jobs:
           if(-not $reader){throw 'Missing UAD reader'}
           Invoke-Expression $reader.Extent.Text
           $db=Read-UadDatabase (Resolve-Path payload-build\uad_lists.json).Path
-          if($db.Count -lt 100){throw 'Incomplete upstream UAD database'}
+          $hash=(Get-FileHash payload-build\uad_lists.json -Algorithm SHA256).Hash
+          Write-Host "UAD SHA256 $hash"
+          if(!(Select-String -Path payload-build\third-party\UAD-LICENSE.txt -SimpleMatch 'GNU GENERAL PUBLIC LICENSE' -Quiet)){throw 'Invalid UAD license'}
+          if($db.Count -ne 5399){throw 'Incomplete upstream UAD database'}
           foreach($key in @('com.qualcomm.qti.uceShimService','com.qualcomm.qti.uceshimservice')){
             if(-not $db.ContainsKey($key)){throw "Missing case-sensitive UAD record: $key"}
           }
@@ -75,12 +81,25 @@ jobs:
           $p=Start-Process -FilePath (Resolve-Path dist\OPPO-Cleaner.exe).Path -ArgumentList '--self-test' -Wait -PassThru
           if($p.ExitCode -ne 0){
             $log=Join-Path ([IO.Path]::GetTempPath()) 'oppo-cleaner-selftest-error.txt'
-            if(Test-Path $log){Get-Content $log}
+            if(Test-Path $log){Get-Content $log -Encoding UTF8}
             throw "Single-executable self-test failed: $($p.ExitCode)"
           }
           $smoke=Join-Path $temp 'oppo-cleaner-selftest-ok.txt'
           if(-not (Test-Path $smoke)){throw 'Missing GUI test result'}
-          Get-Content $smoke
+          $report=Get-Content $smoke -Raw -Encoding UTF8
+          Write-Host $report
+          if($report -notmatch 'PASS: embedded Android Debug Bridge' -or $report -notmatch 'PASS: GUI construction, 19 pages, UAD records 5399'){throw 'Incomplete EXE self-test'}
+          $engine=Join-Path $env:LOCALAPPDATA 'OPPOCleaner\engine'
+          $dirs=@(Get-ChildItem $engine -Directory)
+          if($dirs.Count -ne 1){throw 'Expected one fresh payload'}
+          $source=(Resolve-Path payload-build).Path
+          $files=@(Get-ChildItem $source -Recurse -File)
+          foreach($file in $files){
+            $target=Join-Path $dirs[0].FullName $file.FullName.Substring($source.Length+1)
+            if((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath $target).Hash){throw "Extraction mismatch $target"}
+          }
+          Write-Host "PASS: $($files.Count) extracted files match embedded inputs"
+          if(@(Get-ChildItem dist -File).Count -ne 1){throw 'Distribution must contain one EXE'}
           Get-FileHash dist\OPPO-Cleaner.exe -Algorithm SHA256 | Format-List
       - name: Upload tested EXE
         uses: actions/upload-artifact@v4

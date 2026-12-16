@@ -158,29 +158,31 @@ $script:reviewStep = $script:inventoryStep + 1
 $script:desktopStep = $script:reviewStep + 1
 $script:finishStep = $script:desktopStep + 1
 $script:labels = @{'uninstall'='Удалить'; 'disable'='Отключить'; 'keep'='Оставить'}
-function Log([string]$s) { Add-Content -LiteralPath $script:log -Value ('{0} {1}' -f (Get-Date -Format s),$s) -Encoding UTF8 }
+function Log([string]$s) {
+    try { Add-Content -LiteralPath $script:log -Value ('{0} {1}' -f (Get-Date -Format s),$s) -Encoding UTF8 -ErrorAction Stop }
+    catch { $script:logWarning='Часть диагностического журнала недоступна. '+$_.Exception.Message }
+}
 function Record-Failure([string]$package,[string]$action,[string]$command,$r,$before,$after,[string]$message) {
     $f=[pscustomobject]@{Time=(Get-Date -Format o); Stage=($script:step+1); Model=if($script:info){$script:info.Model}else{'Unknown'}; Android=if($script:info){$script:info.Android}else{''}; ROM=if($script:info){$script:info.ROM}else{''}; Package=$package; Action=$action; Command=$command; ExitCode=if($null -ne $r){$r.Code}else{$null}; Stdout=if($null -ne $r){$r.Out}else{''}; Stderr=if($null -ne $r){$r.Err}else{''}; Before=$before; After=$after; DiagnosticCommand=if($script:lastAdb -and $script:lastAdb.Command -ne $command){$script:lastAdb.Command}else{''}; DiagnosticStderr=if($script:lastAdb -and $script:lastAdb.Command -ne $command){$script:lastAdb.Err}else{''}; Error=$message}
     $f | Add-Member -NotePropertyName Description -NotePropertyValue $(if($script:lookup.ContainsKey($package)){$script:lookup[$package].Description}else{''})
-    $f | Add-Member -NotePropertyName Attempt -NotePropertyValue 1
+    $attempt=1+@($script:errors | Where-Object {$_.Package -ceq $package -and $_.Action -eq $action}).Count
+    $f | Add-Member -NotePropertyName Attempt -NotePropertyValue $attempt
     $script:lastFailure=$f; $script:errors+= $f
     try {
-        $f | ConvertTo-Json -Depth 6 -Compress | Add-Content -LiteralPath $script:errorLog -Encoding UTF8
-        Log ('FAILURE '+($f | ConvertTo-Json -Depth 6 -Compress))
-    } catch { throw ('Критическая ошибка записи журнала: '+$_.Exception.Message+'; исходная ошибка: '+$message) }
+        $f | ConvertTo-Json -Depth 6 -Compress | Add-Content -LiteralPath $script:errorLog -Encoding UTF8 -ErrorAction Stop
+    } catch { $script:logWarning='Не удалось записать JSONL. '+$_.Exception.Message }
+    Log ('FAILURE '+($f | ConvertTo-Json -Depth 6 -Compress))
 }
 function Msg([string]$s,[string]$title='Reno5 • Мастер очистки') { [void][System.Windows.Forms.MessageBox]::Show($script:form,$s,$title,'OK','Information') }
 function Confirm([string]$s) { return ([System.Windows.Forms.MessageBox]::Show($script:form,$s,'Подтверждение','YesNo','Warning',[System.Windows.Forms.MessageBoxDefaultButton]::Button2) -eq 'Yes') }
 function Find-Adb {
-    $candidates = @((Join-Path $script:base 'adb.exe'),(Join-Path $script:base 'platform-tools\adb.exe'),(Join-Path $script:base 'platform-tools-latest-windows\platform-tools\adb.exe'))
-    $cmd = Get-Command adb.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($cmd) { $candidates += $cmd.Source }
-    foreach ($p in $candidates) { if (Test-Path -LiteralPath $p -PathType Leaf) { return $p } }
+    $path=Join-Path $script:base 'adb.exe'
+    if (Test-Path -LiteralPath $path -PathType Leaf) { return $path }
     return $null
 }
 $script:adb = Find-Adb
 function Invoke-Adb([string[]]$Tokens) {
-    if (-not $script:adb -or -not (Test-Path -LiteralPath $script:adb -PathType Leaf)) { throw 'adb.exe не найден. Укажите существующий файл ADB.' }
+    if (-not $script:adb -or -not (Test-Path -LiteralPath $script:adb -PathType Leaf)) { throw 'Встроенный adb.exe недоступен. Закройте и заново откройте мастер.' }
     foreach ($t in $Tokens) { if ($t -notmatch '^[A-Za-z0-9_./:=@-]+$') { throw 'Недопустимый аргумент ADB.' } }
     $publicTokens=@($Tokens); if($publicTokens.Count -ge 2 -and $publicTokens[0] -eq '-s'){$publicTokens=@($publicTokens | Select-Object -Skip 2)}
     $script:lastAdb=[pscustomobject]@{Command=('adb '+($publicTokens -join ' ')); Code=$null; Out=''; Err=''}
@@ -191,8 +193,16 @@ function Invoke-Adb([string[]]$Tokens) {
     $p = New-Object System.Diagnostics.Process; $p.StartInfo = $pi
     try {
         [void]$p.Start(); $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
-        if (-not $p.WaitForExit(25000)) { try { $p.Kill() } catch {}; throw 'ADB не ответил за 25 секунд. Операция могла выполниться частично.' }
-        $p.WaitForExit(); $script:lastAdb.Code=$p.ExitCode; $script:lastAdb.Out=$o.Result.Trim(); $script:lastAdb.Err=$e.Result.Trim()
+        $clock=[Diagnostics.Stopwatch]::StartNew()
+        # Keep painting during USB waits. Busy disables all commands and closing.
+        while(-not ($p.WaitForExit(40) -and $o.IsCompleted -and $e.IsCompleted)){
+            if($clock.ElapsedMilliseconds -ge 25000){
+                if(-not $p.HasExited){try { $p.Kill() } catch { Log $_.Exception.Message }}
+                throw 'ADB не ответил за 25 секунд. Операция могла выполниться частично.'
+            }
+            if($script:busy){[System.Windows.Forms.Application]::DoEvents()}
+        }
+        $script:lastAdb.Code=$p.ExitCode; $script:lastAdb.Out=$o.Result.Trim(); $script:lastAdb.Err=$e.Result.Trim()
         if($p.ExitCode -ne 0 -or $script:lastAdb.Out -match '(?im)^(Error:|Failure|Exception occurred|java\.lang\.)' -or $script:lastAdb.Err){Log ('ADB RESULT '+$script:lastAdb.Command+' code='+$p.ExitCode+' stdout='+$script:lastAdb.Out+' stderr='+$script:lastAdb.Err)}
         return [pscustomobject]@{Code=$p.ExitCode; Out=$script:lastAdb.Out; Err=$script:lastAdb.Err}
     } catch { $script:lastAdb.Err=$_.Exception.Message; throw } finally { $p.Dispose() }
@@ -201,9 +211,12 @@ function Phone([string[]]$Tokens) {
     if (-not $script:serial -or $script:serial -notmatch '^[A-Za-z0-9_.:-]+$') { throw 'Нет выбранного устройства.' }
     return (Invoke-Adb (@('-s',$script:serial) + $Tokens))
 }
+function Adb-Failed($r) {
+    return ($null -eq $r -or $r.Code -ne 0 -or ($r.Out+"`n"+$r.Err) -match '(?im)^\s*(?:adb(?:\.exe)?:|error\b|failure\b|failed\b|exception occurred|securityexception|java\.lang\.|permission denial)')
+}
 function Read-Phone([string[]]$Tokens) {
     $r = Phone $Tokens
-    if ($r.Code -ne 0 -or $r.Out -match '(?im)^(Error:|Failure|Exception occurred|java\.lang\.)') { throw ('ADB: '+$r.Out+' '+$r.Err) }
+    if (Adb-Failed $r) { throw ('ADB: '+$r.Out+' '+$r.Err) }
     return $r.Out
 }
 function Packages([string[]]$Flags) {
@@ -219,17 +232,29 @@ function Read-Inventory {
     $script:installed = @(Packages @()); $script:disabled = @(Packages @('-d')); $script:system = @(Packages @('-s')); $script:third = @(Packages @('-3'))
     if ($script:installed.Count -lt 10) { throw 'Список пакетов неполный. Изменения не разрешены.' }
     $script:launcherPackage = Get-Home
+    try {
     $inv = @($script:installed | Sort-Object | ForEach-Object { [pscustomobject]@{Package=$_; System=($script:system -ccontains $_); Disabled=($script:disabled -ccontains $_)} })
     $inv | Export-Csv -LiteralPath (Join-Path $script:store 'inventory.csv') -NoTypeInformation -Encoding UTF8
+    } catch { $script:logWarning='Ошибка экспорта списка. '+$_.Exception.Message }
+}
+function Connected-Serial {
+    $r=Invoke-Adb @('devices')
+    if($r.Code -ne 0){throw ('Ошибка ADB. '+$r.Err)}
+    $lines=@($r.Out -split '\r?\n' | Where-Object {$_ -and $_ -notmatch '^List of devices attached\s*$'})
+    if($lines.Count -ne 1){throw 'Нужен ровно один телефон. Проверьте кабель данных, USB-драйвер и отключите другие устройства и эмуляторы.'}
+    if($lines[0] -match '\sunauthorized\s*$'){throw 'unauthorized. Разблокируйте экран и подтвердите отладку USB для этого компьютера.'}
+    if($lines[0] -match '\soffline\s*$'){throw 'offline. Переподключите USB-кабель и дождитесь полной загрузки телефона.'}
+    if($lines[0] -cnotmatch '^([A-Za-z0-9_.:-]+)\s+device\s*$'){throw 'Устройство не готово для обычного подключения ADB.'}
+    return $Matches[1]
 }
 function Scan {
     $script:eligible=$false; $script:serial=$null; $script:info=$null
-    $r=Invoke-Adb @('devices')
-    if ($r.Code -ne 0) { throw ($r.Err+' '+$r.Out) }
-    $online=@(); $other=@()
-    foreach ($line in ($r.Out -split '\r?\n')) { if ($line -match '^([^\s]+)\s+(device|unauthorized|offline|recovery|sideload)\s*$') { if ($Matches[2] -eq 'device') { $online += $Matches[1] } else { $other += $Matches[2] } } }
-    if ($online.Count -ne 1 -or $other.Count -gt 0) { throw ('Нужен один подключённый и авторизованный телефон. Найдено: '+$online.Count+'; прочие состояния: '+($other -join ', ')+'. Разблокируйте экран, разрешите USB-отладку, отключите другие устройства.') }
-    $script:serial=$online[0]
+    $script:serial=Connected-Serial
+    if($script:planSerial -cne $script:serial){
+        foreach($c in $script:catalog){$script:actions[$c.Package]='Оставить'}
+        $script:batchErrors=@(); $script:result=''; $script:journal=$null
+        $script:planSerial=$script:serial
+    }
     $model=Read-Phone @('shell','getprop','ro.product.model'); $android=Read-Phone @('shell','getprop','ro.build.version.release')
     $rom=Read-Phone @('shell','getprop','ro.build.version.oplusrom'); if (-not $rom) {$rom=Read-Phone @('shell','getprop','ro.build.version.opporom')}
     $user=Read-Phone @('shell','am','get-current-user'); $boot=Read-Phone @('shell','getprop','sys.boot_completed')
@@ -242,21 +267,30 @@ function Scan {
 }
 function Assert-Device {
     if (-not $script:eligible) { throw 'Профиль очистки доступен только для CPH2159 / Android 13 / ColorOS 13, пользователь 0.' }
+    if ((Connected-Serial) -cne $script:serial -or (Read-Phone @('shell','getprop','sys.boot_completed')) -ne '1'){throw 'Устройство изменилось или перезапускается. Повторите диагностику.'}
     if ((Read-Phone @('shell','getprop','ro.product.model')) -ne $script:info.Model -or (Read-Phone @('shell','am','get-current-user')) -ne '0' -or (Read-Phone @('shell','getprop','ro.build.version.release')) -ne '13') { throw 'Устройство или активный пользователь изменились. Выполните диагностику снова.' }
     $rom=Read-Phone @('shell','getprop','ro.build.version.oplusrom'); if (-not $rom) {$rom=Read-Phone @('shell','getprop','ro.build.version.opporom')}
     if ($rom -ne $script:info.ROM) { throw 'Версия прошивки изменилась. Повторите диагностику.' }
 }
 function User-State([string]$pkg) {
     $s=Read-Phone @('shell','dumpsys','package',$pkg)
-    $m=[regex]::Match($s,'(?m)^\s*User 0:\s*([^\r\n]+)')
+    $block=[regex]::Match($s,'(?ms)^[ \t]*Package \['+[regex]::Escape($pkg)+'\].*?(?=^[ \t]*Package \[|\z)')
+    $m=[regex]::Match($block.Value,'(?m)^[ \t]*User 0:[ \t]*([^\r\n]+)')
     if (-not $m.Success) { throw ('Не удалось определить исходное состояние '+$pkg) }
     $line=$m.Groups[1].Value; $im=[regex]::Match($line,'\binstalled=(true|false)\b'); $en=[regex]::Match($line,'\benabled=([0-4])\b')
     if (-not $im.Success -or -not $en.Success) { throw ('Не удалось прочитать installed/enabled: '+$pkg) }
     return [pscustomobject]@{Installed=($im.Groups[1].Value -eq 'true'); Enabled=[int]$en.Groups[1].Value}
 }
 function Save-Journal($j,[string]$file) {
-    $temp=$file+'.tmp'; $j | ConvertTo-Json -Depth 7 | Set-Content -LiteralPath $temp -Encoding UTF8
-    Move-Item -LiteralPath $temp -Destination $file -Force
+    $temp=$file+'.'+[guid]::NewGuid().ToString('N')+'.tmp'
+    try {
+        $bytes=[Text.Encoding]::UTF8.GetBytes(($j | ConvertTo-Json -Depth 7))
+        $stream=[IO.File]::Open($temp,'CreateNew','Write','None')
+        try { $stream.Write($bytes,0,$bytes.Length); $stream.Flush($true) } finally { $stream.Dispose() }
+        if([IO.File]::Exists($file)){[IO.File]::Replace($temp,$file,$file+'.bak',$true)}
+        else{[IO.File]::Move($temp,$file)}
+    } catch { throw ('Запись журнала восстановления невозможна. '+$_.Exception.Message) }
+    finally { if([IO.File]::Exists($temp)){[IO.File]::Delete($temp)} }
 }
 function State-Label([string]$p) { if ($script:installed -cnotcontains $p) { return 'Нет у user 0' }; if ($script:disabled -ccontains $p) { return 'Отключён' }; return 'Установлен' }
 function Action-Allowed([string]$pkg,[string]$action) {
@@ -265,12 +299,17 @@ function Action-Allowed([string]$pkg,[string]$action) {
     if ($action -eq 'Удалить' -and $script:system -cnotcontains $pkg) { return $false }
     return $true
 }
-function Apply-Plan {
+function Apply-Plan([switch]$RetryFailed) {
     Assert-Device; Read-Inventory
     $todo=@($script:catalog | Where-Object { Action-Allowed $_.Package $script:actions[$_.Package] } | Sort-Object @{Expression={if($script:actions[$_.Package] -eq 'Отключить'){0}else{1}}}, @{Expression={$_.Package}})
+    if($RetryFailed){
+        $retry=@{}
+        foreach($f in $script:batchErrors){$retry[$f.Package]=$f.Action}
+        $todo=@($todo | Where-Object {$retry[$_.Package] -eq $script:actions[$_.Package]})
+    }
     $script:batchErrors=@()
     if ($todo.Count -eq 0) { $script:result='Нет выбранных доступных операций.'; return }
-    $script:journal=Join-Path $script:store ('restore-'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff')+'.json')
+    $script:journal=Join-Path $script:store ('restore-'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff')+'-'+[guid]::NewGuid().ToString('N').Substring(0,6)+'.json')
     $j=[pscustomobject]@{Version=1; Model=$script:info.Model; ROM=$script:info.ROM; Serial=$script:serial; User=0; Entries=@()}
     Save-Journal $j $script:journal
     $removed=0; $disabledCount=0; $skip=0; $fail=0; $done=0
@@ -301,11 +340,14 @@ function Apply-Plan {
             $entry.Output=($r.Out+' '+$r.Err).Trim()
             $after=User-State $pkg
             $verified= if ($act -eq 'Удалить') { -not $after.Installed } else { $after.Installed -and $after.Enabled -eq 3 }
-            if (-not $verified -or $r.Code -ne 0 -or $r.Out -match '(?im)^(Error:|Failure|Exception occurred|java\.lang\.)') { throw ('ADB не подтвердил операцию: '+$entry.Output) }
+            if (-not $verified -or (Adb-Failed $r)) { throw ('ADB не подтвердил операцию: '+$entry.Output) }
             $entry.Status='ok'
         } catch {
             $why=$_.Exception.Message; $fail++
             if(-not $r -and $script:lastAdb -and $script:lastAdb.Command -eq $command){$r=$script:lastAdb}
+            if(-not $after){
+                try { $after=User-State $pkg } catch { $why+=' '+$_.Exception.Message }
+            }
             $entry.Status=if($after){'failed'}else{'uncertain'}
             $entry.Output=($entry.Output+' '+$why).Trim()
             Save-Journal $j $script:journal
@@ -328,32 +370,47 @@ function Apply-Plan {
 function Restore-Journal([string]$path) {
     Assert-Device
     $j=Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ($j.Version -ne 1 -or $j.Serial -ne $script:serial -or $j.Model -ne $script:info.Model -or $j.User -ne 0 -or $j.ROM -ne $script:info.ROM) { throw 'Журнал относится к другому устройству, пользователю или прошивке.' }
+    if ($j.Version -ne 1 -or $j.Serial -cne $script:serial -or $j.Model -ne $script:info.Model -or $j.User -ne 0 -or $j.ROM -cne $script:info.ROM) { throw 'Журнал относится к другому устройству, пользователю или прошивке.' }
     $entries=@($j.Entries); $ok=0; $failed=0
+    foreach($e in $entries){
+        $pkg=[string]$e.Package
+        if(-not $script:lookup.ContainsKey($pkg) -or $script:lookup[$pkg].Locked -eq 'true' -or
+           $e.BeforeEnabled -isnot [int] -and $e.BeforeEnabled -isnot [long] -or $e.BeforeEnabled -notin @(0,1,2,3,4) -or
+           $e.BeforeInstalled -isnot [bool] -or -not $e.BeforeInstalled -or $e.Action -notin @('Удалить','Отключить') -or
+           $e.Status -notin @('pending','uncertain','failed','ok')) { throw 'Некорректная или защищённая запись журнала.' }
+    }
     for($i=$entries.Count-1;$i -ge 0;$i--) {
         $e=$entries[$i]; $pkg=[string]$e.Package
-        if (-not $script:lookup.ContainsKey($pkg) -or $script:lookup[$pkg].Locked -eq 'true' -or $e.BeforeEnabled -notin @(0,1,2,3,4) -or $e.BeforeInstalled -ne $true -or $e.Action -notin @('Удалить','Отключить')) { throw 'Некорректная или защищённая запись журнала.' }
+        Assert-Device
         Status ('Восстановление: '+$pkg)
+        $before=$null; $s=$null; $critical=$false
         try {
-            $s=User-State $pkg
-            if (-not $s.Installed) { $null=Read-Phone @('shell','cmd','package','install-existing','--user','0',$pkg) }
-            $s=User-State $pkg
+            $before=User-State $pkg; $s=$before
+            if (-not $s.Installed) {
+                if($e.Action -ne 'Удалить'){throw 'Пакет удалён вне этого плана. Переустановка пропущена.'}
+                $null=Read-Phone @('shell','cmd','package','install-existing','--user','0',$pkg)
+                $s=User-State $pkg
+                if(-not $s.Installed){throw 'Установка для пользователя 0 не подтверждена.'}
+            }
             if ($s.Enabled -ne [int]$e.BeforeEnabled) {
+                if($e.Action -eq 'Отключить' -and $s.Enabled -ne 3){throw 'Состояние изменено вне плана. Проверьте приложение вручную.'}
                 $verb=@('default-state','enable','disable','disable-user','disable-until-used')[[int]$e.BeforeEnabled]
+                try { Assert-Device } catch { $critical=$true; throw }
                 $null=Read-Phone @('shell','pm',$verb,'--user','0',$pkg)
             }
             $s=User-State $pkg
             if (-not $s.Installed -or $s.Enabled -ne [int]$e.BeforeEnabled) { throw 'Исходное состояние не подтверждено.' }
-            $ok++; Log ('RESTORED '+$pkg)
+            $ok++; Log ('RESTORED '+$pkg+' enabled='+$s.Enabled)
         } catch {
+            if($critical){throw}
             $failed++; $why=$_.Exception.Message
             $last=$script:lastAdb; $cmd=if($last){$last.Command}else{'Восстановление состояния'}
-            Record-Failure $pkg 'Восстановление' $cmd $last $null $null $why
-            $script:result="Восстановлено: $ok; ошибок: $failed. Восстановление приостановлено на $pkg."
-            throw ($script:result+"`r`n"+$why)
+            Record-Failure $pkg 'Восстановление' $cmd $last $before $s $why
+            Assert-Device
         }
     }
-    $script:result="Восстановлено/уже в исходном состоянии: $ok; ошибок: $failed. Данные приложений не гарантируются."
+    $script:result="Восстановлено/уже в исходном состоянии: $ok. Ошибок: $failed. Данные приложений не гарантируются."
+    Log $script:result
     Read-Inventory
 }
 # -------------------------- UI --------------------------
@@ -386,7 +443,10 @@ function Busy([scriptblock]$work) {
         if($script:step -eq $script:reviewStep){Show-Page}
         Status 'Операция остановлена. Ошибка записана; см. «Ошибки / ChatGPT».'
     }
-    finally { $script:busy=$false; $script:form.UseWaitCursor=$false; $script:body.Enabled=$true; $script:nav.Enabled=$true }
+    finally {
+        $script:busy=$false; $script:form.UseWaitCursor=$false; $script:body.Enabled=$true; $script:nav.Enabled=$true
+        if($script:logWarning){Msg $script:logWarning; $script:logWarning=$null}
+    }
 }
 function Add-Text([string]$text,[int]$height=110) {
     $l=New-Object System.Windows.Forms.Label; $l.Text=$text; $l.Dock='Top'; $l.Height=$height; $l.Padding=New-Object System.Windows.Forms.Padding(4,5,4,4); $l.ForeColor=[System.Drawing.Color]::FromArgb(30,45,62); $script:body.Controls.Add($l); $l.BringToFront(); return $l
@@ -429,14 +489,11 @@ function Fill-Inventory {
         [void]$script:grid.Rows.Add([object[]]@($p,$type,(State-Label $p),$uadText))
     }
 }
-function Choose-Adb {
-    $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Filter='ADB (adb.exe)|adb.exe'; $d.Title='Найдите уже распакованный adb.exe'
-    if($d.ShowDialog($script:form) -eq 'OK') { $script:adb=$d.FileName; $script:eligible=$false; $script:info=$null; $script:serial=$null; Show-Page }; $d.Dispose()
-}
 function Restore-Dialog {
+    Commit-Grid
     if(-not $script:eligible) { Msg 'Сначала выполните диагностику поддерживаемого телефона.'; return }
     $d=New-Object System.Windows.Forms.OpenFileDialog; $d.InitialDirectory=$script:store; $d.Filter='Журналы мастера (restore-*.json)|restore-*.json'; $d.Title='Выберите журнал сеанса'
-    if($d.ShowDialog($script:form) -eq 'OK') { $path=$d.FileName; if(Confirm 'Восстановить исходные состояния пакетов из выбранного журнала?') { Busy { Restore-Journal $path; Msg $script:result; Show-Page } } }; $d.Dispose()
+    if($d.ShowDialog($script:form) -eq 'OK') { $path=$d.FileName; if(Confirm 'Восстановить исходные состояния пакетов из выбранного журнала?') { $count=$script:errors.Count; Busy { Restore-Journal $path; Msg $script:result; Show-Page }; if($script:errors.Count -gt $count){Open-ErrorList} } }; $d.Dispose()
 }
 function Open-Logs { Start-Process explorer.exe -ArgumentList ('"'+$script:store+'"') }
 function Send-HelpPrompt([string]$prompt) {
@@ -478,11 +535,24 @@ function Open-ErrorList {
     $detail=New-Object System.Windows.Forms.TextBox; $detail.Dock='Fill'; $detail.Multiline=$true; $detail.ReadOnly=$true; $detail.ScrollBars='Both'; $detail.WordWrap=$false; $script:errorDetail=$detail
     $bar=New-Object System.Windows.Forms.FlowLayoutPanel; $bar.Dock='Bottom'; $bar.Height=56
     $help=Button 'Все ошибки в ChatGPT' {try{Open-AllErrorHelp}catch{Msg $_.Exception.Message}} 205
-    $bar.Controls.Add($help); $bar.Controls.Add((Button 'Повторить неудачные' {$script:errorDialog.Close(); Msg 'Неудачные пакеты остались в плане. На экране проверки нажмите «Применить план» ещё раз после разбора причин.'} 205)); $bar.Controls.Add((Button 'Открыть журналы' {Open-Logs} 170)); $bar.Controls.Add((Button 'Закрыть' {$script:errorDialog.Close()} 110))
+    $retry=Button 'Повторить неудачные' {$script:errorDialog.DialogResult='Retry'} 205
+    $retry.Enabled=($script:eligible -and $script:batchErrors.Count -gt 0 -and -not $script:busy)
+    $bar.Controls.Add($help); $bar.Controls.Add($retry); $bar.Controls.Add((Button 'Открыть журналы' {Open-Logs} 170)); $bar.Controls.Add((Button 'Закрыть' {$script:errorDialog.Close()} 110))
     $d.Controls.Add($detail); $d.Controls.Add($lst); $d.Controls.Add($bar)
     $lst.Add_SelectedIndexChanged({if($script:errorList.SelectedIndex -ge 0){$script:errorDetail.Text=($script:errors[$script:errorList.SelectedIndex] | ConvertTo-Json -Depth 6)}})
     $lst.SelectedIndex=$script:errors.Count-1
-    [void]$d.ShowDialog($script:form); $d.Dispose()
+    $choice=$d.ShowDialog($script:form); $d.Dispose()
+    if($choice -eq 'Retry'){
+        Commit-Grid
+        $script:step=$script:reviewStep; Show-Page
+        $list=@($script:batchErrors | Where-Object {$script:actions[$_.Package] -eq $_.Action} | ForEach-Object {$_.Action+' '+$_.Package})
+        if(-not $list.Count){Msg 'Не осталось совпадающих действий для повтора.'; return}
+        if(Confirm ("Повторить только неудачные операции последнего плана?`r`n"+($list -join "`r`n"))){Run-Plan -RetryFailed}
+    }
+}
+function Run-Plan([switch]$RetryFailed){
+    Busy {Apply-Plan -RetryFailed:$RetryFailed; Msg $script:result; Show-Page}
+    if($script:batchErrors.Count -gt 0){Open-ErrorList}
 }
 function Open-Help {
     Commit-Grid
@@ -515,11 +585,11 @@ function Show-Page {
         if($script:step -eq 0){
             $script:title.Text='Подготовка телефона'
             $t="1. Сохраните нужные файлы и убедитесь, что знаете пароли аккаунтов.`r`n2. На телефоне: Настройки → Об устройстве → Версия → 7 раз нажмите «Номер сборки».`r`n3. Настройки → Дополнительные (или системные) настройки → Для разработчиков → Отладка по USB.`r`n4. Подключите кабель с передачей данных. Разблокируйте экран. При запросе разрешите отладку только своему ПК.`r`n5. Оставьте OEM-разблокировку выключенной. Root и перепрошивка не нужны.`r`n`r`nВ мастере не требуется заводской сброс и ничего не скачивается. Не отключаем системную безопасность, связь и GPS. Изменения выполняются только после отдельного подтверждения."
-            $null=Add-Readout $t; $bar=Add-TopBar; $bar.Controls.Add((Button 'Указать adb.exe' {Choose-Adb} 155)); $a=if($script:adb){$script:adb}else{'не найден — укажите существующий файл'}; $null=Add-Text ('ADB: '+$a) 50
+            $null=Add-Readout $t; $bar=Add-TopBar; $bar.Controls.Add((Button 'Лицензии' {Start-Process explorer.exe -ArgumentList ('"'+(Join-Path $script:base 'third-party')+'"')} 150)); $a=if($script:adb){'встроен, отдельная установка не нужна'}else{'повреждён комплект, перезапустите мастер'}; $null=Add-Text ('ADB: '+$a) 50
         } elseif($script:step -eq 1){
             $script:title.Text='Обнаружение и диагностика'
             $s=if($script:info){"Модель: $($script:info.Model)`r`nAndroid: $($script:info.Android)`r`nColorOS: $($script:info.ROM)`r`nПользователь: $($script:info.User)`r`nУстановлено: $($script:installed.Count)`r`nОтключено: $($script:disabled.Count)`r`nСистемных: $($script:system.Count)`r`nСторонних: $($script:third.Count)`r`nЛаунчер: $script:launcherPackage`r`nПрофиль разрешён: $script:eligible"}else{'Подключите телефон и нажмите «Найти телефон». До диагностики изменения недоступны.'}
-            $null=Add-Readout $s; $bar=Add-TopBar; $bar.Controls.Add((Button 'Найти телефон' {Busy {Scan; Show-Page; Status 'Диагностика завершена. Изменений нет.'}} 160)); $bar.Controls.Add((Button 'Указать adb.exe' {Choose-Adb} 155)); $bar.Controls.Add((Button 'Наш профиль' {if($script:eligible){Recommend; Msg 'Рекомендации выставлены во всех блоках. Ничего ещё не изменено.'}} 150)); $null=Add-Text 'Проверяется CPH2159, Android 13, ColorOS 13, основной пользователь 0. Другие модели не изменяются. «Наш профиль» заполняет выбор рекомендациями; можно пройти каждый блок самостоятельно.' 70
+            $null=Add-Readout $s; $bar=Add-TopBar; $bar.Controls.Add((Button 'Найти телефон' {Busy {try {Scan} finally {Show-Page}; Status 'Диагностика завершена. Изменений нет.'}} 160)); $bar.Controls.Add((Button 'Наш профиль' {if($script:eligible){Recommend; Msg 'Рекомендации выставлены во всех блоках. Ничего ещё не изменено.'}} 150)); $null=Add-Text 'Проверяется CPH2159, Android 13, ColorOS 13, основной пользователь 0. Другие модели не изменяются. «Наш профиль» заполняет выбор рекомендациями; можно пройти каждый блок самостоятельно.' 70
             $script:next.Enabled=($null -ne $script:info -and $script:eligible)
         } elseif($script:step -ge 2 -and $script:step -lt $script:inventoryStep){
             $group=$script:groups[$script:step-2]; $script:title.Text=$group.Substring(3)
@@ -546,7 +616,7 @@ function Show-Page {
             $script:title.Text='Проверка плана и применение'; $g=New-Grid; Column $g 'Package' 'Пакет' 330 $true; Column $g 'Action' 'Действие' 150; Column $g 'State' 'Состояние' 160
             $rem=0;$dis=0
             foreach($c in $script:catalog){$a=$script:actions[$c.Package];if(Action-Allowed $c.Package $a){[void]$g.Rows.Add([object[]]@($c.Package,$a,(State-Label $c.Package)));if($a -eq 'Удалить'){$rem++}else{$dis++}}}
-            $bar=Add-TopBar; $bar.Controls.Add((Button 'Применить план' {if(Confirm 'Выполнить выбранные операции для user 0? Удаление системных пакетов может нарушить работу ColorOS; сохранение данных не гарантировано. Журнал будет записан до каждой операции.'){Busy {Apply-Plan; Msg $script:result; Show-Page; if($script:batchErrors.Count -gt 0){Open-ErrorList}}}} 180)); $bar.Controls.Add((Button 'Выгрузить план' {$out=@($script:catalog | ForEach-Object {[pscustomobject]@{Package=$_.Package; Action=$script:actions[$_.Package]; Recommendation=$script:labels[$_.Recommendation]}}); $out | Export-Csv -LiteralPath (Join-Path $script:store 'plan.csv') -NoTypeInformation -Encoding UTF8; Open-Logs} 165)); $null=Add-Text ("Удалить: $rem  |  Отключить: $dis. Остальные не изменяются. `r`nУдаление только для user 0, с -k (попытка сохранить данные). Необратимые последствия и потеря функций возможны. Нажатие «Далее» без применения пропускает очистку.`r`n"+$script:result) 100
+            $bar=Add-TopBar; $bar.Controls.Add((Button 'Применить план' {if(Confirm 'Выполнить выбранные операции для user 0? Удаление системных пакетов может нарушить работу ColorOS; сохранение данных не гарантировано. Журнал будет записан до каждой операции.'){Run-Plan}} 180)); $bar.Controls.Add((Button 'Выгрузить план' {$out=@($script:catalog | ForEach-Object {[pscustomobject]@{Package=$_.Package; Action=$script:actions[$_.Package]; Recommendation=$script:labels[$_.Recommendation]}}); $out | Export-Csv -LiteralPath (Join-Path $script:store 'plan.csv') -NoTypeInformation -Encoding UTF8; Open-Logs} 165)); $null=Add-Text ("Удалить: $rem  |  Отключить: $dis. Остальные не изменяются. `r`nУдаление только для user 0, с -k (попытка сохранить данные). Необратимые последствия и потеря функций возможны. Нажатие «Далее» без применения пропускает очистку.`r`n"+$script:result) 100
         } elseif($script:step -eq $script:desktopStep){
             $script:title.Text='Очистка рабочего стола'
             $t="1. Магазин OPPO и Google Discover обработаны в блоках 02 и 13, если вы выбрали эти действия.`r`n2. Зажмите пустое место на рабочем столе → настройки главного экрана. Отключите рекомендации, добавление новых значков и поиск свайпом, если эти переключатели доступны.`r`n3. Если серые значки остались, попробуйте убрать ярлыки через меню рабочего стола. Удаление папки может лишь разложить значки по страницам.`r`n4. В настройках приложений откройте системный лаунчер → память → очистить кеш. Не путайте с очисткой данных.`r`n5. Крайний вариант — сброс данных лаунчера. Он удалит раскладку, папки, виджеты и настройки главного экрана. Установленные приложения не удалятся. Серые значки могут вернуться из шаблона ColorOS. Результат на конкретной прошивке не гарантирован.`r`n`r`nОпределённый HOME: $script:launcherPackage. Не отключайте и не удаляйте лаунчер."

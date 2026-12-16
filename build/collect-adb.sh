@@ -28,3 +28,12 @@ printf '%s\n' \
   'Build recipes: https://github.com/msys2/MINGW-packages' \
   'ADB source distribution: https://github.com/nmeum/android-tools' \
   > payload-build/third-party/ADB-SOURCES.txt
+cp build/Apache-2.0.txt payload-build/third-party/ADB-LICENSE.txt
+printf '%s\n' \
+  'Android Debug Bridge (ADB) and Windows USB components, The Android Open Source Project, Apache License 2.0.' \
+  'Unmodified MSYS2 binaries. See adb-components.txt for the exact packages included.' \
+  'Bundled DLLs remain under their own licenses in msys2-licenses.' \
+  'UAD-NG database, Universal Debloater Alliance and contributors, v1.3.1, unchanged JSON, GPL v3. See UAD-LICENSE.txt and UAD-SOURCE.txt.' \
+  > payload-build/third-party/NOTICE.txt
+test -s payload-build/third-party/adb-components.txt
+cat payload-build/third-party/adb-components.txt

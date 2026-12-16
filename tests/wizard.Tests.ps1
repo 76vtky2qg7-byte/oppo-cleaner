@@ -16,7 +16,7 @@ foreach($p in @('com.coloros.childrenspace','com.google.android.accessibility.sw
 }
 Require ($source -notmatch '\$script:home\b') 'Read-only HOME conflict'
 Require (@($rows | Where-Object {($_ -split "`t")[4] -eq 'uninstall'}).Count -eq 0) 'Automatic profile must be reversible'
-foreach($name in @('Read-UadDatabase','Apply-Plan','Record-Failure','Log','Save-Journal')){
+foreach($name in @('Read-UadDatabase','Adb-Failed','Apply-Plan','Restore-Journal','Record-Failure','Log','Save-Journal')){
     $fn=$ast.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name},$true)
     Require ($null -ne $fn) ('Function missing: '+$name)
     Invoke-Expression $fn.Extent.Text
@@ -61,6 +61,74 @@ try{
     Require ($j.Entries[0].Status -eq 'failed' -and $j.Entries[1].Status -eq 'ok') 'Incorrect journal statuses'
     $err=Get-Content -LiteralPath $script:errorLog -Encoding UTF8 | ConvertFrom-Json
     Require ($err.Package -eq 'com.test.bad' -and $err.ExitCode -eq 1 -and $err.Description -eq 'mock bad') 'Incorrect error log'
+    & {
+        function Phone([string[]]$Tokens){
+            $script:called+=$Tokens[-1]
+            return [pscustomobject]@{Code=0;Out='Success';Err=''}
+        }
+        $script:actions['com.test.good']='Отключить';$script:states['com.test.good']=0;$script:called=@()
+        Apply-Plan -RetryFailed
+        Require ($script:called.Count -eq 1 -and $script:called[0] -ceq 'com.test.bad') 'Retry included unrelated work'
+        Require ($script:batchErrors.Count -eq 1 -and $script:lastFailure.Attempt -eq 2) 'Zero exit with unchanged state reported as success'
+        $script:actions['com.test.bad']='Удалить'
+        $script:actions['com.test.good']='Оставить'
+        Apply-Plan
+        Require ($script:batchErrors.Count -eq 1) 'Uninstall accepted without verification'
+        Require (Adb-Failed ([pscustomobject]@{Code=0;Out='';Err='SecurityException: denied'})) 'Ignored stderr failure'
+        Write-Host 'PASS: retry isolation, false success, stderr and attempts'
+    }
+    & {
+        $script:called=@()
+        $script:actions['com.test.bad']='Отключить';$script:actions['com.test.good']='Отключить'
+        $script:checks=0
+        function Assert-Device { $script:checks++; if($script:checks -ge 3){throw 'device changed'} }
+        $threw=$false
+        try {Apply-Plan} catch {$threw=$_.Exception.Message -eq 'device changed'}
+        Require ($threw -and $script:called.Count -eq 1) 'Continued after connection loss'
+        Write-Host 'PASS: connection loss abort'
+    }
+    & {
+        $script:states=@{'com.test.good'=-1; 'com.test.bad'=3}
+        function User-State([string]$pkg){return [pscustomobject]@{Installed=($script:states[$pkg] -ge 0); Enabled=$script:states[$pkg]}}
+        function Read-Phone([string[]]$Tokens){
+            $pkg=$Tokens[-1]
+            if($pkg -eq 'com.test.bad'){throw 'ColorOS denied'}
+            if($Tokens[2] -eq 'package' -and $Tokens[3] -eq 'install-existing'){$script:states[$pkg]=0}
+            if($Tokens[2] -eq 'enable'){$script:states[$pkg]=1}
+        }
+        $j.Entries[0].Package='com.test.good'; $j.Entries[0].Action='Удалить'; $j.Entries[0].BeforeEnabled=1
+        $j.Entries[1].Package='com.test.bad'
+        Save-Journal $j $script:journal
+        $n=$script:errors.Count
+        Restore-Journal $script:journal
+        Require ($script:errors.Count -eq ($n+1) -and $script:states['com.test.good'] -eq 1) 'Restore did not continue or restore enabled state'
+        $j.Serial='test-device'; Save-Journal $j $script:journal
+        $threw=$false; try{Restore-Journal $script:journal}catch{$threw=$true}
+        Require $threw 'Accepted foreign journal'
+        Write-Host 'PASS: verified install-existing, exact enabled state, restore continuation and serial'
+    }
+    & {
+        foreach($name in @('Action-Allowed','User-State','Connected-Serial')){
+            $fn=$ast.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name},$true)
+            Invoke-Expression $fn.Extent.Text
+        }
+        $script:eligible=$true;$script:installed=@('com.test.Good');$script:system=$script:installed
+        Require (-not (Action-Allowed 'com.test.good' 'Удалить')) 'Case-insensitive inventory match'
+        Require (-not (Action-Allowed 'com.extra.unknown' 'Отключить')) 'Unknown package enabled'
+        function Read-Phone { "  Package [com.other] (42):`n    User 0: installed=false enabled=3`n  Package [com.test.good] (43):`n    User 0: ceDataInode=1 installed=true hidden=false enabled=0" }
+        $state=User-State 'com.test.good'
+        Require ($state.Installed -and $state.Enabled -eq 0) 'Wrong dumpsys package block'
+        $threw=$false;try{User-State 'com.test.Good'}catch{$threw=$true}
+        Require $threw 'Wrong-case dumpsys match'
+        function Invoke-Adb { [pscustomobject]@{Code=0;Out=("List of devices attached`n"+$script:fixtureDevices);Err=''} }
+        $script:fixtureDevices="ABC123`tdevice"
+        Require ((Connected-Serial) -ceq 'ABC123') 'Cannot parse adb devices'
+        foreach($script:fixtureDevices in @('',"ABC123`toffline","ABC123`tunauthorized","ABC123`tdevice`nXYZ`tdevice")){
+            $threw=$false;try{Connected-Serial}catch{$threw=$true}
+            Require $threw 'Invalid transport accepted'
+        }
+        Write-Host 'PASS: exact package identity, dumpsys parsing and device selection'
+    }
     # Simulate a journal failure before a mutation.
     $script:actions['com.test.bad']='Оставить';$script:actions['com.test.good']='Отключить'
     $script:states['com.test.good']=0;$script:called=@();$script:saves=0
