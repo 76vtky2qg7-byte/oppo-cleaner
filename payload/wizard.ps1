@@ -256,7 +256,7 @@ function Scan {
     if($script:planSerial -cne $script:serial){
         foreach($c in $script:catalog){$script:actions[$c.Package]='Оставить'}
         $script:batchErrors=@(); $script:result=''; $script:journal=$null
-        $script:planSerial=$script:serial
+        $script:backupPath=$null; $script:planSerial=$script:serial
     }
     $model=Read-Phone @('shell','getprop','ro.product.model'); $android=Read-Phone @('shell','getprop','ro.build.version.release')
     $rom=Read-Phone @('shell','getprop','ro.build.version.oplusrom'); if (-not $rom) {$rom=Read-Phone @('shell','getprop','ro.build.version.opporom')}
@@ -353,6 +353,9 @@ function Apply-Plan([switch]$RetryFailed) {
                 try { $after=User-State $pkg } catch { $why+=' '+$_.Exception.Message }
             }
             $entry.Status=if($after){'failed'}else{'uncertain'}
+            if($after -and (($act -eq 'Удалить' -and -not $after.Installed) -or ($act -eq 'Отключить' -and $after.Installed -and $after.Enabled -eq 3))){
+                $entry | Add-Member -NotePropertyName VerifiedChange -NotePropertyValue $true
+            }
             $entry.Output=($entry.Output+' '+$why).Trim()
             Save-Journal $j $script:journal
             Record-Failure $pkg $act $command $r $before $after $why
@@ -371,18 +374,93 @@ function Apply-Plan([switch]$RetryFailed) {
     Read-Inventory
 }
 
-function Restore-Journal([string]$path) {
-    Assert-Device
-    $j=Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ($j.Version -ne 1 -or $j.Serial -cne $script:serial -or $j.Model -ne $script:info.Model -or $j.User -ne 0 -or $j.ROM -cne $script:info.ROM) { throw 'Журнал относится к другому устройству, пользователю или прошивке.' }
-    $entries=@($j.Entries); $ok=0; $failed=0
-    foreach($e in $entries){
-        $pkg=[string]$e.Package
-        if(-not $script:lookup.ContainsKey($pkg) -or
-           $e.BeforeEnabled -isnot [int] -and $e.BeforeEnabled -isnot [long] -or $e.BeforeEnabled -notin @(0,1,2,3,4) -or
-           $e.BeforeInstalled -isnot [bool] -or -not $e.BeforeInstalled -or $e.Action -notin @('Удалить','Отключить') -or
-           $e.Status -notin @('pending','uncertain','failed','ok')) { throw 'Некорректная запись журнала или неизвестный пакет.' }
+function Assert-Journal($j) {
+    if($j -isnot [pscustomobject] -or $j.Version -ne 1 -or $j.Serial -isnot [string] -or
+       $j.Serial -cne $script:serial -or $j.Model -cne $script:info.Model -or
+       $null -eq $j.User -or $j.User -ne 0 -or $j.ROM -cne $script:info.ROM){
+        throw 'Файл относится к другому телефону, пользователю или версии ColorOS.'
     }
+    if($j.Entries -isnot [array] -or $j.Entries.Count -gt 117){throw 'Неверный список служб.'}
+    $seen=[hashtable]::new([StringComparer]::Ordinal)
+    foreach($e in $j.Entries){
+        $pkg=[string]$e.Package
+        if($e.Package -isnot [string] -or -not $script:lookup.ContainsKey($pkg) -or $seen.ContainsKey($pkg) -or
+           ($e.BeforeEnabled -isnot [int] -and $e.BeforeEnabled -isnot [long]) -or $e.BeforeEnabled -notin @(0,1,2,3,4) -or
+           $e.BeforeInstalled -isnot [bool] -or -not $e.BeforeInstalled -or $e.Action -notin @('Удалить','Отключить') -or
+           $e.Status -notin @('pending','uncertain','failed','ok','restored')){throw 'Некорректная запись или неизвестный пакет.'}
+        $seen[$pkg]=$true
+    }
+}
+function Read-Journal([string]$path){
+    if((Get-Item -LiteralPath $path -ErrorAction Stop).Length -gt 8MB){throw 'Слишком большой журнал восстановления.'}
+    $j=[IO.File]::ReadAllText($path,[Text.Encoding]::UTF8) | ConvertFrom-Json -ErrorAction Stop
+    Assert-Journal $j
+    return $j
+}
+function Get-RecoveryPlan([string]$sourceFile=''){
+    $byPackage=[hashtable]::new([StringComparer]::Ordinal)
+    $skipped=0
+    $files=if($sourceFile){Get-Item -LiteralPath $sourceFile -ErrorAction Stop}else{
+        Get-ChildItem -LiteralPath $script:store -Filter 'restore-*.json' -File | Sort-Object Name
+    }
+    foreach($file in $files){
+        try{$j=Read-Journal $file.FullName}
+        catch{
+            if($sourceFile){throw}
+            $skipped++
+            Log ('SKIPPED JOURNAL '+$file.Name+' '+$_.Exception.Message)
+            continue
+        }
+        foreach($e in $j.Entries){
+            $pkg=$e.Package
+            if($e.Status -eq 'restored'){$byPackage.Remove($pkg); continue}
+            if($e.Status -eq 'failed' -and $e.VerifiedChange -ne $true){continue}
+            $original=[int]$e.BeforeEnabled
+            # A disable followed by a removal needs just one row and the original enabled state.
+            if($e.Action -eq 'Удалить' -and $original -eq 3 -and $byPackage.ContainsKey($pkg) -and $byPackage[$pkg].Action -eq 'Отключить'){
+                $original=$byPackage[$pkg].BeforeEnabled
+            }
+            $byPackage[$pkg]=[pscustomobject]@{
+                Package=$pkg; Description=$script:lookup[$pkg].Description; Action=$e.Action
+                BeforeInstalled=$true; BeforeEnabled=$original
+                Status=if($e.Status -eq 'failed'){'ok'}else{$e.Status}
+            }
+        }
+    }
+    $entries=@(foreach($item in $script:catalog){
+        $pkg=$item.Package
+        if(-not $byPackage.ContainsKey($pkg) -or $pkg -ceq $script:launcherPackage){continue}
+        $entry=$byPackage[$pkg]
+        if($entry.Action -eq 'Отключить' -and $script:installed -ccontains $pkg -and $script:disabled -ccontains $pkg){$entry}
+        if($entry.Action -eq 'Удалить' -and $script:installed -cnotcontains $pkg){$entry}
+    })
+    return [pscustomobject]@{Version=1; Model=$script:info.Model; ROM=$script:info.ROM; Serial=$script:serial; User=0; Entries=$entries; SkippedFiles=$skipped}
+}
+function Save-RecoveryBackup($plan){
+    Assert-Journal $plan
+    if(!$plan.Entries.Count){return ''}
+    $folder=Join-Path $script:store 'Backups'
+    [void][IO.Directory]::CreateDirectory($folder)
+    $json=$plan | ConvertTo-Json -Depth 7
+    if($script:backupPath -and [IO.File]::Exists($script:backupPath) -and [IO.File]::ReadAllText($script:backupPath) -ceq $json){return $script:backupPath}
+    $path=Join-Path $folder ('OPPO-Services-'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff')+'-'+[guid]::NewGuid().ToString('N').Substring(0,6)+'.json')
+    Save-Journal $plan $path
+    if([IO.File]::ReadAllText($path) -cne $json){throw 'Проверка резервной копии не прошла.'}
+    return $path
+}
+function Restore-Journal([string]$path){
+    $plan=Read-Journal $path
+    Restore-Entries $plan @($plan.Entries | ForEach-Object {$_.Package})
+}
+function Restore-Entries($plan,[string[]]$selected) {
+    Assert-Device
+    Assert-Journal $plan
+    if(-not $selected.Count){throw 'Отметьте службы для восстановления.'}
+    $entries=@($plan.Entries | Where-Object {$selected -ccontains $_.Package -and $_.Status -ne 'restored'})
+    if($entries.Count -ne $selected.Count){throw 'Список выбранных служб не совпадает с журналом.'}
+    $ok=0; $failed=0
+    $receipt=[pscustomobject]@{Version=1; Model=$plan.Model; ROM=$plan.ROM; Serial=$plan.Serial; User=0; Entries=@()}
+    $receiptPath=Join-Path $script:store ('restore-'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff')+'-'+[guid]::NewGuid().ToString('N').Substring(0,6)+'-returned.json')
     $script:result='Восстановление не завершено.'
     $script:batchErrors=@()
     for($i=$entries.Count-1;$i -ge 0;$i--) {
@@ -392,6 +470,10 @@ function Restore-Journal([string]$path) {
         $before=$null; $s=$null; $critical=$false
         try {
             $before=User-State $pkg; $s=$before
+            if($pkg -ceq $script:launcherPackage){throw 'Активный лаунчер пропущен.'}
+            if($e.Action -eq 'Удалить' -and $before.Installed -and $before.Enabled -ne [int]$e.BeforeEnabled){
+                throw 'Пакет уже установлен и его состояние отличается от сохранённого. Изменение пропущено.'
+            }
             if (-not $s.Installed) {
                 if($e.Action -ne 'Удалить'){throw 'Пакет удалён вне этого плана. Переустановка пропущена.'}
                 $null=Read-Phone @('shell','cmd','package','install-existing','--user','0',$pkg)
@@ -406,6 +488,8 @@ function Restore-Journal([string]$path) {
             }
             $s=User-State $pkg
             if (-not $s.Installed -or $s.Enabled -ne [int]$e.BeforeEnabled) { throw 'Исходное состояние не подтверждено.' }
+            $receipt.Entries+=[pscustomobject]@{Package=$pkg; Action=$e.Action; BeforeInstalled=$true; BeforeEnabled=[int]$e.BeforeEnabled; Status='restored'}
+            try {Save-Journal $receipt $receiptPath} catch {$critical=$true; throw}
             $script:actions[$pkg]='Оставить'
             $ok++; Log ('RESTORED '+$pkg+' enabled='+$s.Enabled)
         } catch {
@@ -417,13 +501,13 @@ function Restore-Journal([string]$path) {
         }
     }
     $script:result="Восстановлено/уже в исходном состоянии: $ok. Ошибок: $failed. Данные приложений не гарантируются."
-    if($failed){$script:result+=' Для повтора выберите тот же журнал через «Восстановление».'}
+    if($failed){$script:result+=' Для повтора откройте «Восстановить службы».'}
     Log $script:result
     Read-Inventory
 }
 # -------------------------- UI --------------------------
 $script:form=New-Object System.Windows.Forms.Form
-$script:form.Text='OPPO Cleaner • Мастер очистки ColorOS v1.3.1'; $screen=[Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+$script:form.Text='OPPO Cleaner • Мастер очистки ColorOS v1.4'; $screen=[Windows.Forms.Screen]::PrimaryScreen.WorkingArea
 $script:form.AutoScaleMode='Dpi'; $script:form.AutoScaleDimensions=[Drawing.SizeF]::new(96,96)
 $script:form.MinimumSize=[Drawing.Size]::new([Math]::Min(850,$screen.Width),[Math]::Min(590,$screen.Height))
 $script:form.Size=[Drawing.Size]::new([Math]::Min(1380,$screen.Width),[Math]::Min(820,$screen.Height))
@@ -468,7 +552,7 @@ function Add-TopBar {
 function Add-Readout([string]$text) {
     $t=New-Object System.Windows.Forms.TextBox; $t.Multiline=$true; $t.ReadOnly=$true; $t.ScrollBars='Both'; $t.WordWrap=$true; $t.Dock='Fill'; $t.BackColor=[System.Drawing.Color]::White; $t.Font=New-Object System.Drawing.Font('Segoe UI',11); $t.Text=$text; $script:body.Controls.Add($t); $t.BringToFront(); return $t
 }
-function New-Grid {
+function New-Grid($parent=$script:body) {
     $g=New-Object System.Windows.Forms.DataGridView; $g.Dock='Fill'; $g.AllowUserToAddRows=$false; $g.AllowUserToDeleteRows=$false; $g.AllowUserToResizeRows=$false; $g.MultiSelect=$false; $g.RowHeadersVisible=$false; $g.SelectionMode='FullRowSelect'; $g.BackgroundColor=[System.Drawing.Color]::White; $g.BorderStyle='FixedSingle'; $g.AutoSizeRowsMode='DisplayedCells'; $g.DefaultCellStyle.WrapMode='True'; $g.ColumnHeadersHeight=38; $g.AlternatingRowsDefaultCellStyle.BackColor=[System.Drawing.Color]::FromArgb(241,245,249)
     $g.Add_DataError({param($sender,$e)
         $script:gridError='Ошибка таблицы. '+$e.Exception.Message
@@ -476,7 +560,7 @@ function New-Grid {
         $e.ThrowException=($env:OPPO_CLEANER_SMOKE_TEST -eq '1')
     })
     $g.Add_CurrentCellDirtyStateChanged({param($sender,$e) if($sender.IsCurrentCellDirty){[void]$sender.CommitEdit([System.Windows.Forms.DataGridViewDataErrorContexts]::Commit)}})
-    $script:body.Controls.Add($g); $g.BringToFront(); return $g
+    $parent.Controls.Add($g); $g.BringToFront(); return $g
 }
 function Column($g,[string]$name,[string]$header,[int]$width,[bool]$fill=$false) {
     $c=New-Object System.Windows.Forms.DataGridViewTextBoxColumn; $c.Name=$name; $c.HeaderText=$header; $c.Width=$width; $c.ReadOnly=$true
@@ -558,11 +642,168 @@ function Fill-Inventory {
     }
     } finally {$script:grid.ResumeLayout($true)}
 }
-function Restore-Dialog {
+function Show-RecoveryPicker($plan,[string]$origin){
+    $window=[Windows.Forms.Form]::new()
+    try{
+        $window.Text='Восстановить службы'
+        $window.Font=$script:form.Font; $window.StartPosition='CenterParent'
+        $window.MinimumSize=[Drawing.Size]::new(810,460)
+        $window.Size=[Drawing.Size]::new([Math]::Min(1100,$script:form.Width),[Math]::Min(690,$script:form.Height))
+        $window.Padding=[Windows.Forms.Padding]::new(12)
+        $caption=[Windows.Forms.Label]::new()
+        $caption.Dock='Top'; $caption.Height=72; $caption.AutoEllipsis=$true
+        $caption.Text="$origin  •  Служб в списке — $($plan.Entries.Count)`r`nОтметьте только те службы, которые хотите вернуть. Остальные останутся без изменений."
+        if(!$plan.Entries.Count){$caption.Text="$origin`r`nНет подходящих изменений. Если журналы потеряны, откройте сохранённый файл."}
+        if($plan.SkippedFiles){$caption.Text+="`r`nПропущено чужих или повреждённых журналов — $($plan.SkippedFiles)."}
+        $table=New-Grid $window
+        $check=[Windows.Forms.DataGridViewCheckBoxColumn]::new()
+        $check.Name='Pick'; $check.HeaderText='Вернуть'; $check.Width=78
+        [void]$table.Columns.Add($check)
+        Column $table 'Package' 'Пакет' 245
+        Column $table 'Description' 'Описание службы' 300 $true
+        Column $table 'Change' 'Изменение' 135
+        Column $table 'Target' 'После восстановления' 175
+        $table.ColumnHeadersHeightSizeMode='AutoSize'
+        foreach($entry in $plan.Entries){
+            $pkg=$entry.Package
+            $change=if($entry.Action -eq 'Удалить'){'Удалена'}else{'Отключена'}
+            if($entry.Status -ne 'ok'){$change+=' (проверить)'}
+            $target=@('Системный режим','Включена','Отключена системой','Отключена пользователем','До первого запуска')[[int]$entry.BeforeEnabled]
+            $idx=$table.Rows.Add([object[]]@($false,$pkg,$script:lookup[$pkg].Description,$change,$target))
+            $table.Rows[$idx].Cells['Description'].ToolTipText=$script:lookup[$pkg].Detail
+        }
+        $buttons=[Windows.Forms.FlowLayoutPanel]::new()
+        $buttons.Dock='Bottom'; $buttons.AutoSize=$true; $buttons.WrapContents=$true
+        $apply=Button 'Восстановить выбранные' {} 220
+        $apply.Enabled=$false; $apply.DialogResult='OK'
+        $open=Button 'Открыть файл…' {} 150
+        $open.DialogResult='Retry'
+        $local=Button 'Журналы на ПК' {} 165
+        $local.DialogResult='Ignore'
+        $cancel=Button 'Отмена' {} 92
+        $cancel.DialogResult='Cancel'; $window.CancelButton=$cancel
+        $all=Button 'Выбрать все' {
+            $pick=($all.Text -eq 'Выбрать все')
+            foreach($row in $table.Rows){$row.Cells['Pick'].Value=$pick}
+            $all.Text=if($pick){'Снять выбор'}else{'Выбрать все'}
+        } 122
+        $all.Enabled=($table.Rows.Count -gt 0)
+        foreach($b in @($apply,$all,$open,$local,$cancel)){$buttons.Controls.Add($b)}
+        $table.Add_CellValueChanged({param($sender,$ev)
+            if($ev.RowIndex -lt 0 -or $ev.ColumnIndex -ne 0){return}
+            $any=$false
+            foreach($row in $sender.Rows){if($row.Cells['Pick'].Value){$any=$true; break}}
+            $apply.Enabled=$any
+        })
+        $window.Controls.Add($caption); $window.Controls.Add($buttons); $table.BringToFront()
+        if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){
+            $window.Add_Shown({
+                if($apply.Enabled -or $table.Rows.Count -ne 2 -or $table.Rows[0].Cells['Description'].Value -eq ''){throw 'Invalid recovery picker'}
+                if($script:testRestoreCancel){$cancel.PerformClick();return}
+                $table.Rows[1].Cells['Pick'].Value=$true
+                if(!$apply.Enabled){throw 'Recovery selection did not enable confirmation'}
+                $apply.PerformClick()
+            })
+        }
+        $choice=$window.ShowDialog($script:form)
+        [void]$table.EndEdit()
+        $selected=@(foreach($row in $table.Rows){if($row.Cells['Pick'].Value){[string]$row.Cells['Package'].Value}})
+        return [pscustomobject]@{Choice=$choice.ToString(); Selected=$selected}
+    } finally {$window.Dispose()}
+}
+function Restore-Dialog([string]$sourceFile=''){
     Commit-Grid
-    if(-not $script:eligible) { Msg 'Сначала выполните диагностику поддерживаемого телефона.'; return }
-    $d=New-Object System.Windows.Forms.OpenFileDialog; $d.InitialDirectory=$script:store; $d.Filter='Журналы мастера (restore-*.json)|restore-*.json'; $d.Title='Выберите журнал сеанса'
-    if($d.ShowDialog($script:form) -eq 'OK') { $path=$d.FileName; if(Confirm 'Восстановить исходные состояния пакетов из выбранного журнала?') { $count=$script:errors.Count; Busy { Restore-Journal $path; Msg $script:result; Show-Page }; if($script:errors.Count -gt $count){Open-ErrorList} } }; $d.Dispose()
+    if(-not $script:eligible){Msg 'Сначала найдите телефон на странице диагностики.'; return}
+    $errorCount=$script:errors.Count
+    Busy {
+        Assert-Device; Read-Inventory
+        $file=$sourceFile
+        while($true){
+            try{$plan=Get-RecoveryPlan $file}
+            catch{
+                if(!$file){throw}
+                Msg ('Не удалось открыть файл. '+$_.Exception.Message)
+                $file=''; continue
+            }
+            $origin=if($file){[IO.Path]::GetFileName($file)}else{'Журналы этого телефона на компьютере'}
+            $answer=Show-RecoveryPicker $plan $origin
+            if($answer.Choice -eq 'Ignore'){$file='';continue}
+            if($answer.Choice -eq 'Retry'){
+                $d=[Windows.Forms.OpenFileDialog]::new()
+                try{
+                    $d.InitialDirectory=$script:store
+                    $d.Filter='Резервные копии и журналы OPPO Cleaner (*.json)|*.json'
+                    $d.Title='Откройте сохранённую копию или журнал сеанса'
+                    if($d.ShowDialog($script:form) -eq 'OK'){$file=$d.FileName}
+                } finally {$d.Dispose()}
+                continue
+            }
+            if($answer.Choice -ne 'OK' -or !$answer.Selected.Count){break}
+            if(!(Confirm ("Вернуть выбранные службы в исходное состояние?`r`nКоличество — "+$answer.Selected.Count+". Данные приложений могут не восстановиться."))){break}
+            Restore-Entries $plan $answer.Selected
+            Show-Page
+            Msg $script:result
+            break
+        }
+    }
+    if($script:errors.Count -gt $errorCount){Open-ErrorList}
+}
+function Copy-RecoveryBackup([string]$path,[string]$destination){
+    $plan=Read-Journal $path
+    if(!$plan.Entries.Count){throw 'В файле нет записей для восстановления.'}
+    if([IO.File]::Exists($destination)){throw 'Выберите новое имя файла, чтобы сохранить существующую копию.'}
+    [IO.File]::Copy($path,$destination,$false)
+    if((Get-FileHash -LiteralPath $path).Hash -ne (Get-FileHash -LiteralPath $destination).Hash){throw 'Контрольная сумма копии не совпадает.'}
+}
+function Save-BackupAs {
+    $d=[Windows.Forms.SaveFileDialog]::new()
+    try{
+        $d.Title='Сохраните файл на компьютере или внешнем носителе'
+        $d.FileName=[IO.Path]::GetFileName($script:backupPath)
+        $d.InitialDirectory=[Environment]::GetFolderPath('MyDocuments')
+        $d.Filter='Файл восстановления OPPO Cleaner (*.json)|*.json'
+        $d.DefaultExt='json'; $d.OverwritePrompt=$false
+        if($d.ShowDialog($script:form) -eq 'OK'){
+            Copy-RecoveryBackup $script:backupPath $d.FileName
+            Msg ("Файл сохранён и проверен.`r`n"+$d.FileName+"`r`nОткройте его через «Восстановить службы» → «Открыть файл…».")
+        }
+    }catch{Msg ('Не удалось сохранить копию. '+$_.Exception.Message)}
+    finally{$d.Dispose()}
+}
+function Show-Finish {
+    $script:title.Text='Завершение и восстановление'; $script:next.Text='Закрыть'
+    try{
+        $plan=Get-RecoveryPlan
+        $script:backupPath=Save-RecoveryBackup $plan
+        if($script:backupPath){
+            $backup="Создан файл восстановления для $($plan.Entries.Count) служб.`r`n$script:backupPath`r`n`r`nВ нём записано, что вы изменили и как службы работали до очистки. Нажмите «Сохранить копию…» и сохраните файл в надёжном месте. Файл содержит серийный номер телефона. Не публикуйте его."
+        }else{$backup='Нет изменений служб, требующих восстановления по локальным журналам. Новый файл не создан.'}
+        if($plan.SkippedFiles){$backup+="`r`nПропущено журналов другого устройства, версии системы или повреждённых файлов — $($plan.SkippedFiles)."}
+    }catch{
+        $script:backupPath=$null
+        $backup='Не удалось создать файл восстановления. Сохраните журналы из папки «Журналы». '+$_.Exception.Message
+        Log $backup
+    }
+    $text=@"
+Если хотите вернуть отдельные службы, нажмите «Восстановить службы», отметьте нужные строки и подтвердите выбор.
+
+$backup
+
+Если копия потерялась, мастер может прочитать журналы на этом компьютере. Файл и журналы сохраняют состояния пакетов. Они не содержат фотографии, данные приложений или раскладку рабочего стола.
+
+Если потеряны и копия, и журналы, полный сброс до заводских настроек обычно возвращает системные службы из текущей прошивки. После настройки телефона очистку можно провести заново. Сброс удалит личные данные и приложения. Сначала сохраните важные файлы и убедитесь, что сможете войти в аккаунт Google.
+
+$script:result
+
+После очистки проверьте звонки, мобильную сеть, Wi-Fi, GPS, камеру и уведомления. После отключения кабеля выключите USB-отладку.
+"@
+    $null=Add-Readout ($text -replace '\r?\n',"`r`n")
+    $bar=Add-TopBar
+    $bar.Controls.Add((Button 'Восстановить службы' {Restore-Dialog} 200))
+    $save=Button 'Сохранить копию…' {Save-BackupAs} 170
+    $save.Enabled=[bool]$script:backupPath; $bar.Controls.Add($save)
+    $bar.Controls.Add((Button 'Журналы' {Open-Logs} 120))
+    $bar.Controls.Add((Button 'Перезагрузить' {if(Confirm 'Перезагрузить подключённый телефон?'){Busy {Assert-Device; $r=Phone @('reboot'); if($r.Code -ne 0){throw ($r.Out+' '+$r.Err)}; Status 'Команда перезагрузки отправлена. Загрузка телефона ещё не проверена.'}}} 155))
 }
 function Open-Logs { Start-Process explorer.exe -ArgumentList ('"'+$script:store+'"') }
 function Public-Failure($failure) {
@@ -658,7 +899,7 @@ function Open-Help {
     elseif($script:step -eq $script:inventoryStep){$ask='Помоги идентифицировать лишнее приложение по имени пакета. Объясни, как отличить установленный пакет от серого рекламного ярлыка. Не удаляй неизвестные системные службы.'; if($script:grid -and $script:grid.CurrentRow){$p=[string]$script:grid.CurrentRow.Cells['Package'].Value; if($script:lookup.ContainsKey($p)){$ask+=' Пакет: '+$p+'.'}else{$ask+=' Неизвестный идентификатор скрыт.'}}}
     elseif($script:step -eq $script:reviewStep){$ask='Помоги понять ошибки pm uninstall / disable-user и проверку результата через dumpsys package User 0. Учитывай, что ColorOS может запретить операции. Не обходи защиту.'}
     elseif($script:step -eq $script:desktopStep){$ask='Как убрать серые заглушки, рекомендации, Google Discover и ненужные виджеты с рабочего стола ColorOS 13? Лаунчер не удалять. Объясни безопасные настройки и ограничения сброса лаунчера.'}
-    else{$ask='Составь безопасную проверку после очистки: GPS, мобильная сеть, звонки, камера, уведомления, батарея. Объясни восстановление пакетов из журнала ADB.'}
+    else{$ask='Составь безопасную проверку после очистки: GPS, мобильная сеть, звонки, камера, уведомления, батарея. Объясни выборочное восстановление служб из журналов или файла OPPO Cleaner. Предупреди о потере данных при полном сбросе.'}
     $prompt=$ctx+"`n`n"+$ask
     Send-HelpPrompt $prompt
 }
@@ -666,7 +907,7 @@ $script:back=Button 'Назад' {if($script:step -gt 0){Commit-Grid; $script:st
 $script:next=Button 'Далее' {Commit-Grid; if($script:step -lt $script:finishStep){$script:step++; Show-Page}else{$script:form.Close()}} 120
 $nav.Controls.Add($script:back); $nav.Controls.Add($script:next)
 $nav.Controls.Add((Button 'Помощь ChatGPT' {try{Open-Help}catch{Msg $_.Exception.Message}} 170))
-$nav.Controls.Add((Button 'Восстановление' {Restore-Dialog} 150))
+$nav.Controls.Add((Button 'Восстановить службы' {Restore-Dialog} 190))
 $nav.Controls.Add((Button 'Журналы' {Open-Logs} 110))
 $nav.Controls.Add((Button 'Ошибки / ChatGPT' {Open-ErrorList} 175))
 $script:form.KeyPreview=$true
@@ -731,14 +972,12 @@ function Show-Page {
             $bar.Controls.Add((Button 'Сведения лаунчера' {Busy {Assert-Device; $p=Get-Home; if($p -notmatch '^[A-Za-z0-9_.]+$'){throw 'Лаунчер не определён.'}; $null=Read-Phone @('shell','am','start','-a','android.settings.APPLICATION_DETAILS_SETTINGS','-d',('package:'+$p))}} 185))
             $bar.Controls.Add((Button 'Сбросить раскладку' {if(Confirm 'Сбросить ВСЕ данные системного лаунчера? Раскладка, папки и виджеты будут потеряны. Этот шаг не входит в журнал отката.'){Busy {Assert-Device; $p=Get-Home; if($p -cne $script:launcherPackage -or $p -cnotin @('com.android.launcher','com.oplus.launcher','com.coloros.launcher') -or $script:system -cnotcontains $p){throw 'Не подтверждён штатный лаунчер OPPO. Сброс не выполнен.'}; Log ('CONFIRMED LAUNCHER RESET '+$p); $r=Read-Phone @('shell','pm','clear','--user','0',$p); Log ('LAUNCHER CLEAR '+$p+' '+$r); if($r -notmatch '(?m)^Success\s*$' -or (Get-Home) -cne $p -or -not (User-State $p).Installed){throw ('Сброс не подтверждён: '+$r)}; Msg 'Данные лаунчера сброшены. Исчезновение рекламных значков не гарантируется.'}}} 190))
         } else {
-            $script:title.Text='Завершение и восстановление'; $script:next.Text='Закрыть'
-            $null=Add-Readout ("$script:result`r`n`r`nПосле очистки:`r`n• Перезагрузите телефон, если готовы.`r`n• Откройте камеру, проверьте обычные звонки, мобильную сеть и Wi-Fi.`r`n• Проверьте GPS в навигаторе и обычные уведомления; настройте разрешения и фоновую работу нужного приложения штатными средствами Android.`r`n• Не отключайте защиту, экстренные вызовы или системные обновления.`r`n• Если возникла проблема, выберите «Восстановление» и журнал нужного сеанса. Для полной последовательности нескольких сеансов восстанавливайте от последнего к первому.`r`n• После завершения и отключения кабеля выключите USB-отладку в настройках разработчика.`r`n`r`nЖурналы: $script:store`r`nМастер не устанавливает и не скачивает приложения. Проверки на реальном телефоне выполняются локально; экономия батареи не измерена.")
-            $bar=Add-TopBar; $bar.Controls.Add((Button 'Перезагрузить' {if(Confirm 'Перезагрузить подключённый телефон?'){Busy {Assert-Device; $r=Phone @('reboot'); if($r.Code -ne 0){throw ($r.Out+' '+$r.Err)}; Status 'Команда перезагрузки отправлена; загрузка телефона ещё не проверена.'}}} 155)); $bar.Controls.Add((Button 'Журналы' {Open-Logs} 125))
+            Show-Finish
         }
         if(-not $script:busy -and -not $script:gridError){Status 'Готово. Изменения только после подтверждения.'}
     } finally {$script:body.ResumeLayout($true);$script:form.ResumeLayout($true)}
 }
-Log 'START OPPO Cleaner v1.3.1'; Show-Page
+Log 'START OPPO Cleaner v1.4'; Show-Page
 if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){
     # Render every page with synthetic inventory only; never run device commands.
     try {
@@ -812,6 +1051,26 @@ if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){
         $script:search.Text='com.facebook.appmanager'
         if($script:grid.Rows.Count -ne 1){throw 'Inventory filter failed'}
         Write-Output 'PASS: visible layout 1380x820 + 900x620, 117 packages, six columns, warnings, navigation, search and contextual help'
+        $script:serial='SMOKE-DEVICE'
+        $script:disabled=@('com.facebook.appmanager')
+        $script:installed=@($script:installed | Where-Object {$_ -ne 'com.netflix.mediaclient'})
+        $sample=[pscustomobject]@{Version=1; Model=$script:info.Model; ROM=$script:info.ROM; Serial=$script:serial; User=0; Entries=@(
+            [pscustomobject]@{Package='com.facebook.appmanager'; Action='Отключить'; BeforeInstalled=$true; BeforeEnabled=0; Status='ok'}
+            [pscustomobject]@{Package='com.netflix.mediaclient'; Action='Удалить'; BeforeInstalled=$true; BeforeEnabled=1; Status='ok'}
+        )}
+        Save-Journal $sample (Join-Path $script:store 'restore-test.json')
+        $script:step=$script:finishStep; Show-Page
+        if(!$script:backupPath -or !(Test-Path -LiteralPath $script:backupPath)){throw 'Finish did not create the backup'}
+        $buttons=@($script:body.Controls | ForEach-Object {$_.Controls} | ForEach-Object {$_.Text})
+        if($buttons -notcontains 'Восстановить службы' -or $buttons -notcontains 'Сохранить копию…'){throw 'Missing finish controls'}
+        $demo=Get-RecoveryPlan $script:backupPath
+        $script:testRestoreCancel=$true
+        $pick=Show-RecoveryPicker $demo 'Журналы на ПК'
+        if($pick.Choice -ne 'Cancel' -or $pick.Selected.Count){throw 'Restore cancellation failed'}
+        $script:testRestoreCancel=$false
+        $pick=Show-RecoveryPicker $demo 'Проверка копии'
+        if($pick.Choice -ne 'OK' -or $pick.Selected.Count -ne 1 -or $pick.Selected[0] -cne 'com.netflix.mediaclient'){throw 'Incorrect picker selection'}
+        Write-Output 'PASS: finish backup creation, readback, recovery grid descriptions, cancel and single checked service'
         $script:errors=@(1..117 | ForEach-Object {
             [pscustomobject]@{Package='com.facebook.appmanager';Action='Отключить';Attempt=$_;Stage=17;ExitCode=1;Stdout='SECRET DEVICE';Stderr='SecurityException C:\Users\SECRET\log';Error='SECRET@example.org';Command='adb -s SECRET';Before=@{Installed=$true;Enabled=1}}
         })

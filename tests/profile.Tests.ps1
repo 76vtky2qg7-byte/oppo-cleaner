@@ -100,15 +100,63 @@ try{
     if($script:prompted.Count -ne 3 -or $script:mutations -ne 10){throw 'Warning or deferred application failed'}
     Apply-Plan
     if($script:errors.Count -or $script:mutations -ne 12 -or $script:phoneState['com.oplus.locationproxy'] -ne 3 -or $script:phoneState['com.oplus.engineercamera'] -ne -1){throw 'Confirmed manual changes not applied'}
+    # Restore just one service and verify that only the other survives in local history.
+    $plan=Get-RecoveryPlan
+    if($plan.Entries.Count -ne 2){throw "Unexpected active entries $($plan.Entries.Count)"}
+    $script:backupPath=Save-RecoveryBackup $plan
+    if($script:backupPath -cne (Save-RecoveryBackup $plan)){throw 'Repeated finish created a duplicate snapshot'}
+    $copy=Join-Path $script:store 'saved-copy.json'
+    Copy-RecoveryBackup $script:backupPath $copy
+    if((Get-Content -LiteralPath $copy -Encoding UTF8 -Raw) -match '"Output"|stdout|stderr'){throw 'Backup contains raw diagnostic output'}
+    $rejected=$false
+    try{Restore-Entries $plan @()}catch{$rejected=$true}
+    if(!$rejected){throw 'Empty selection accepted'}
+    Restore-Entries $plan @('com.oplus.locationproxy')
+    if($script:phoneState['com.oplus.locationproxy'] -ne 0 -or $script:phoneState['com.oplus.engineercamera'] -ne -1){throw 'Selection was not isolated'}
+    $remaining=Get-RecoveryPlan
+    if($remaining.Entries.Count -ne 1 -or $remaining.Entries[0].Package -cne 'com.oplus.engineercamera'){throw 'Incorrect remaining services'}
+    $imported=Get-RecoveryPlan $copy
+    if($imported.Entries.Count -ne 1){throw 'Restored service present in imported file'}
+    $wrong=Read-Journal $copy
+    $wrong.Serial='OTHER'
+    $badPath=Join-Path $script:store 'restore-foreign.json'
+    Save-Journal $wrong $badPath
+    $rejected=$false
+    try{Get-RecoveryPlan $badPath}catch{$rejected=$true}
+    if(!$rejected){throw 'Foreign backup accepted'}
+    $corruptPath=Join-Path $script:store 'restore-invalid.json'
+    Set-Content -LiteralPath $corruptPath -Value '{invalid' -Encoding UTF8
+    $remaining=Get-RecoveryPlan
+    if($remaining.Entries.Count -ne 1 -or $remaining.SkippedFiles -ne 2){throw 'Invalid local journal prevented recovery'}
+    $baseStore=$script:store
+    try{
+        $script:store=Join-Path $baseStore 'new-install'
+        [void][IO.Directory]::CreateDirectory($script:store)
+        if((Get-RecoveryPlan).Entries.Count){throw 'Expected an empty local history'}
+        $imported=Get-RecoveryPlan $copy
+        Restore-Entries $imported @('com.oplus.engineercamera')
+        if($script:phoneState['com.oplus.engineercamera'] -ne 0 -or (Get-RecoveryPlan $copy).Entries.Count){throw 'File-only recovery failed'}
+    } finally {$script:store=$baseStore}
+    Write-Host 'PASS: local history, selective restore, portable backup without local logs, missing selection, foreign and malformed journals'
     Restore-Journal $script:journal
     if($script:errors.Count){throw 'Manual rollback reported errors'}
     foreach($key in $original.Keys){if($original[$key] -ne $script:phoneState[$key]){throw "Manual rollback mismatch $key"}}
     Write-Host 'PASS: decline, confirm, apply and restore both types of manual changes on simulated packages'
+    $chain='com.facebook.services'
+    Set-PlanAction $chain 'Отключить'
+    Apply-Plan
+    Set-PlanAction $chain 'Удалить'
+    Apply-Plan
+    $chainPlan=Get-RecoveryPlan
+    if($chainPlan.Entries.Count -ne 1 -or $chainPlan.Entries[0].BeforeEnabled -ne 1 -or $chainPlan.Entries[0].Action -ne 'Удалить'){throw 'Lost first state across sessions'}
+    Restore-Entries $chainPlan @($chain)
+    if($script:phoneState[$chain] -ne 1 -or (Get-RecoveryPlan).Entries.Count -ne 0){throw 'Incorrect multi-session rollback'}
+    Write-Host 'PASS: merged disable and removal across sessions, original explicit enabled state restored'
     $script:actions['com.facebook.services']='Удалить'
     $script:deviceId='OPPO456'
     $rejected=$false
     try{Apply-Plan}catch{$rejected=$true}
-    if(!$rejected -or $script:mutations -ne 12){throw 'Changed target accepted'}
+    if(!$rejected -or $script:mutations -ne 14){throw 'Changed target accepted'}
     Scan
     if($script:actions['com.facebook.services'] -ne 'Оставить'){throw 'Plan followed changed device'}
     Write-Host 'PASS: simulated CPH2159 scan, unsupported profiles, 9 disables + 1 removal, disk journal, full rollback and device switch'

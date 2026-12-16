@@ -22,7 +22,7 @@ foreach($p in @('com.coloros.childrenspace','com.google.android.accessibility.sw
 }
 Require ($source -notmatch '\$script:home\b') 'Read-only HOME conflict'
 Require (@($rows | Where-Object {($_ -split "`t")[4] -eq 'uninstall'}).Count -eq 0) 'Automatic profile must be reversible'
-foreach($name in @('Read-UadDatabase','Adb-Failed','Apply-Plan','Restore-Journal','Record-Failure','Log','Save-Journal')){
+foreach($name in @('Read-UadDatabase','Adb-Failed','Apply-Plan','Assert-Journal','Read-Journal','Restore-Entries','Restore-Journal','Record-Failure','Log','Save-Journal')){
     $fn=$ast.Find({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name},$true)
     Require ($null -ne $fn) ('Function missing: '+$name)
     Invoke-Expression $fn.Extent.Text
