@@ -1,0 +1,105 @@
+name: Отзыв и совместимость OPPO Cleaner
+description: Сообщите, как прошла очистка, диагностика или восстановление.
+title: "[Отзыв] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Спасибо за обратную связь! Отчёты помогают улучшать OPPO Cleaner.
+        Это публичная форма. Не указывайте IMEI, серийный номер, контакты, пароли, данные аккаунтов и не прикладывайте полные журналы или резервные копии.
+        Для неподдерживаемой модели сообщайте только результат диагностики; не пытайтесь обходить ограничения совместимости.
+  - type: dropdown
+    id: result
+    attributes:
+      label: Результат
+      options:
+        - Всё получилось — спасибо
+        - Получилось частично
+        - Не получилось
+        - Критическая ошибка или нарушение работы телефона
+        - Предложение по улучшению
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Модель телефона
+      placeholder: "OPPO Reno5 4G (CPH2159)"
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Версия Android
+      placeholder: "13"
+    validations:
+      required: false
+  - type: input
+    id: coloros
+    attributes:
+      label: Версия ColorOS
+      placeholder: "13.0.0"
+    validations:
+      required: false
+  - type: input
+    id: app_version
+    attributes:
+      label: Версия OPPO Cleaner
+      placeholder: "1.4"
+    validations:
+      required: false
+  - type: dropdown
+    id: windows
+    attributes:
+      label: Версия Windows
+      options:
+        - Windows 10
+        - Windows 11
+        - Другая или неизвестна
+    validations:
+      required: false
+  - type: dropdown
+    id: stage
+    attributes:
+      label: На каком этапе возникла проблема?
+      multiple: true
+      options:
+        - Запуск программы
+        - Обнаружение телефона
+        - Определение модели или прошивки
+        - Список пакетов и описания
+        - Отключение приложений
+        - Удаление приложений
+        - Рабочий стол и ярлыки
+        - Журнал или резервная копия
+        - Восстановление
+        - Интерфейс программы
+        - Помощь ChatGPT
+        - Работа телефона после очистки
+        - Другой этап
+        - Ошибок не возникло
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Дополнительный комментарий
+      description: До 10 000 символов. Опишите ожидаемый и фактический результат, при необходимости шаги воспроизведения. Можно оставить благодарность или предложение.
+      placeholder: "Что произошло? Что ожидалось? Что удалось восстановить?"
+    validations:
+      required: false
+  - type: textarea
+    id: diagnostic
+    attributes:
+      label: Текст ошибки (необязательно)
+      description: Только необходимые строки с названием пакета, кодом ошибки и результатом. Удалите все персональные данные.
+      render: text
+    validations:
+      required: false
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Публичность
+      options:
+        - label: Я понимаю, что отзыв публичный, и не включил в него личные данные или секреты.
+          required: true
