@@ -830,9 +830,11 @@ function Show-Page {
                 $rec=$script:labels[$item.Recommendation]; if($item.Warn -eq 'true'){$rec+=' (риск)'}; if($script:uad.ContainsKey($p)){$rec+=' / UAD: '+[string]$script:uad[$p].removal}
                 if($item.Recommendation -eq 'uninstall' -and $script:system -cnotcontains $p -and $script:installed -ccontains $p){$rec='Оставить (не системный)'}
                 if($locked){$script:actions[$p]='Оставить'; $rec='Только просмотр'}
+                $canRemove=Action-Allowed $p 'Удалить'
+                if(!$canRemove -and $script:actions[$p] -eq 'Удалить'){$script:actions[$p]='Оставить'}
                 $idx=$g.Rows.Add([object[]]@($p,$item.Description,$item.Detail,(State-Label $p),$script:actions[$p],$rec)); $row=$g.Rows[$idx]
                 if($locked){$row.Cells['Action'].ReadOnly=$true;$row.DefaultCellStyle.ForeColor=[System.Drawing.Color]::DimGray}
-                elseif(!(Action-Allowed $p 'Удалить')){$cell=$row.Cells['Action']; if($cell.Value -eq 'Удалить'){$cell.Value='Оставить'}; $cell.Items.Clear(); [void]$cell.Items.AddRange([object[]]@('Оставить','Отключить'))}
+                elseif(!$canRemove){$row.Cells['Action'].Items.Remove('Удалить')}
             }
             # Attach after population so rebuilding a page never prompts again.
             $g.Add_CellValueChanged({param($sender,$eventArgs)
@@ -980,8 +982,9 @@ if($env:OPPO_CLEANER_SMOKE_TEST -eq '1'){
         $script:installed=@('com.facebook.services','org.example.unknown')
         $script:step=1; Select-Profile $script:info; Update-Pages
         if($script:groups.Count -ne 1 -or !$script:eligible){throw 'Dynamic group missing'}
+        $script:actions['com.facebook.services']='Удалить'
         $script:step=2; Show-Page
-        if($script:grid.Rows.Count -ne 1 -or $script:grid.Rows[0].Cells['Action'].Items.Contains('Удалить')){throw 'Partial profile allows removal'}
+        if($script:actions['com.facebook.services'] -ne 'Оставить' -or $script:grid.Rows.Count -ne 1 -or $script:grid.Rows[0].Cells['Action'].Items.Contains('Удалить')){throw 'Partial profile allows removal'}
         $script:info.Model='CPH0000'; Select-Profile $script:info; Update-Pages
         $script:step=2; Show-Page
         if($script:finishStep -ne 2 -or $script:grid.Columns.Contains('Action') -or $script:eligible){throw 'Diagnostic page is writable'}
