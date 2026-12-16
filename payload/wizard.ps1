@@ -387,7 +387,7 @@ function Assert-Journal($j) {
         if($e.Package -isnot [string] -or -not $script:lookup.ContainsKey($pkg) -or $seen.ContainsKey($pkg) -or
            ($e.BeforeEnabled -isnot [int] -and $e.BeforeEnabled -isnot [long]) -or $e.BeforeEnabled -notin @(0,1,2,3,4) -or
            $e.BeforeInstalled -isnot [bool] -or -not $e.BeforeInstalled -or $e.Action -notin @('Удалить','Отключить') -or
-           $e.Status -notin @('pending','uncertain','failed','ok','restored')){throw 'Некорректная запись или неизвестный пакет.'}
+           $e.Status -notin @('pending','uncertain','failed','ok','restoring','restored')){throw 'Некорректная запись или неизвестный пакет.'}
         $seen[$pkg]=$true
     }
 }
@@ -431,6 +431,7 @@ function Get-RecoveryPlan([string]$sourceFile=''){
         $pkg=$item.Package
         if(-not $byPackage.ContainsKey($pkg) -or $pkg -ceq $script:launcherPackage){continue}
         $entry=$byPackage[$pkg]
+        if($entry.Status -eq 'restoring'){$entry;continue}
         if($entry.Action -eq 'Отключить' -and $script:installed -ccontains $pkg -and $script:disabled -ccontains $pkg){$entry}
         if($entry.Action -eq 'Удалить' -and $script:installed -cnotcontains $pkg){$entry}
     })
@@ -471,24 +472,30 @@ function Restore-Entries($plan,[string[]]$selected) {
         try {
             $before=User-State $pkg; $s=$before
             if($pkg -ceq $script:launcherPackage){throw 'Активный лаунчер пропущен.'}
-            if($e.Action -eq 'Удалить' -and $before.Installed -and $before.Enabled -ne [int]$e.BeforeEnabled){
+            if($e.Status -ne 'restoring' -and $e.Action -eq 'Удалить' -and $before.Installed -and $before.Enabled -ne [int]$e.BeforeEnabled){
                 throw 'Пакет уже установлен и его состояние отличается от сохранённого. Изменение пропущено.'
             }
+            if(-not $s.Installed -and $e.Action -ne 'Удалить'){throw 'Пакет удалён вне этого плана. Переустановка пропущена.'}
+            if($e.Action -eq 'Отключить' -and $s.Enabled -ne 3 -and $s.Enabled -ne [int]$e.BeforeEnabled){
+                throw 'Состояние изменено вне плана. Проверьте приложение вручную.'
+            }
+            # Persist the target before install-existing: a later enable may fail or the cable may disconnect.
+            $progressEntry=[pscustomobject]@{Package=$pkg; Action=$e.Action; BeforeInstalled=$true; BeforeEnabled=[int]$e.BeforeEnabled; Status='restoring'}
+            $receipt.Entries+=$progressEntry
+            try {Save-Journal $receipt $receiptPath} catch {$critical=$true; throw}
             if (-not $s.Installed) {
-                if($e.Action -ne 'Удалить'){throw 'Пакет удалён вне этого плана. Переустановка пропущена.'}
                 $null=Read-Phone @('shell','cmd','package','install-existing','--user','0',$pkg)
                 $s=User-State $pkg
                 if(-not $s.Installed){throw 'Установка для пользователя 0 не подтверждена.'}
             }
             if ($s.Enabled -ne [int]$e.BeforeEnabled) {
-                if($e.Action -eq 'Отключить' -and $s.Enabled -ne 3){throw 'Состояние изменено вне плана. Проверьте приложение вручную.'}
                 $verb=@('default-state','enable','disable','disable-user','disable-until-used')[[int]$e.BeforeEnabled]
                 try { Assert-Device } catch { $critical=$true; throw }
                 $null=Read-Phone @('shell','pm',$verb,'--user','0',$pkg)
             }
             $s=User-State $pkg
             if (-not $s.Installed -or $s.Enabled -ne [int]$e.BeforeEnabled) { throw 'Исходное состояние не подтверждено.' }
-            $receipt.Entries+=[pscustomobject]@{Package=$pkg; Action=$e.Action; BeforeInstalled=$true; BeforeEnabled=[int]$e.BeforeEnabled; Status='restored'}
+            $progressEntry.Status='restored'
             try {Save-Journal $receipt $receiptPath} catch {$critical=$true; throw}
             $script:actions[$pkg]='Оставить'
             $ok++; Log ('RESTORED '+$pkg+' enabled='+$s.Enabled)
@@ -667,7 +674,7 @@ function Show-RecoveryPicker($plan,[string]$origin){
         foreach($entry in $plan.Entries){
             $pkg=$entry.Package
             $change=if($entry.Action -eq 'Удалить'){'Удалена'}else{'Отключена'}
-            if($entry.Status -ne 'ok'){$change+=' (проверить)'}
+            if($entry.Status -eq 'restoring'){$change='Возврат не завершён'}elseif($entry.Status -ne 'ok'){$change+=' (проверить)'}
             $target=@('Системный режим','Включена','Отключена системой','Отключена пользователем','До первого запуска')[[int]$entry.BeforeEnabled]
             $idx=$table.Rows.Add([object[]]@($false,$pkg,$script:lookup[$pkg].Description,$change,$target))
             $table.Rows[$idx].Cells['Description'].ToolTipText=$script:lookup[$pkg].Detail
@@ -726,6 +733,7 @@ function Restore-Dialog([string]$sourceFile=''){
                 $file=''; continue
             }
             $origin=if($file){[IO.Path]::GetFileName($file)}else{'Журналы этого телефона на компьютере'}
+            $script:form.UseWaitCursor=$false
             $answer=Show-RecoveryPicker $plan $origin
             if($answer.Choice -eq 'Ignore'){$file='';continue}
             if($answer.Choice -eq 'Retry'){
@@ -740,6 +748,7 @@ function Restore-Dialog([string]$sourceFile=''){
             }
             if($answer.Choice -ne 'OK' -or !$answer.Selected.Count){break}
             if(!(Confirm ("Вернуть выбранные службы в исходное состояние?`r`nКоличество — "+$answer.Selected.Count+". Данные приложений могут не восстановиться."))){break}
+            $script:form.UseWaitCursor=$true
             Restore-Entries $plan $answer.Selected
             Show-Page
             Msg $script:result
@@ -776,7 +785,7 @@ function Show-Finish {
         $plan=Get-RecoveryPlan
         $script:backupPath=Save-RecoveryBackup $plan
         if($script:backupPath){
-            $backup="Создан файл восстановления для $($plan.Entries.Count) служб.`r`n$script:backupPath`r`n`r`nВ нём записано, что вы изменили и как службы работали до очистки. Нажмите «Сохранить копию…» и сохраните файл в надёжном месте. Файл содержит серийный номер телефона. Не публикуйте его."
+            $backup="Создан файл восстановления. Служб в файле — $($plan.Entries.Count).`r`n$script:backupPath`r`n`r`nВ нём записано, что вы изменили и как службы работали до очистки. Нажмите «Сохранить копию…» и сохраните файл в надёжном месте. Файл содержит серийный номер телефона. Не публикуйте его."
         }else{$backup='Нет изменений служб, требующих восстановления по локальным журналам. Новый файл не создан.'}
         if($plan.SkippedFiles){$backup+="`r`nПропущено журналов другого устройства, версии системы или повреждённых файлов — $($plan.SkippedFiles)."}
     }catch{

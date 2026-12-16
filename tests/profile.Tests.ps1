@@ -65,7 +65,10 @@ function Invoke-Adb([string[]]$Tokens){
             }
             '^shell cmd package install-existing --user 0 ' {$script:phoneState[$pkg]=0;break}
             '^shell pm default-state --user 0 ' {$script:phoneState[$pkg]=0;break}
-            '^shell pm enable --user 0 ' {$script:phoneState[$pkg]=1;break}
+            '^shell pm enable --user 0 ' {
+                if($script:failEnable){throw 'Simulated failure after install-existing'}
+                $script:phoneState[$pkg]=1;break
+            }
             '^shell pm disable --user 0 ' {$script:phoneState[$pkg]=2;break}
             default {throw "Unexpected command $cmd"}
         }
@@ -149,7 +152,13 @@ try{
     Apply-Plan
     $chainPlan=Get-RecoveryPlan
     if($chainPlan.Entries.Count -ne 1 -or $chainPlan.Entries[0].BeforeEnabled -ne 1 -or $chainPlan.Entries[0].Action -ne 'Удалить'){throw 'Lost first state across sessions'}
+    $script:failEnable=$true
     Restore-Entries $chainPlan @($chain)
+    $script:failEnable=$false
+    $pending=Get-RecoveryPlan
+    if($script:phoneState[$chain] -ne 0 -or $pending.Entries.Count -ne 1 -or $pending.Entries[0].Status -ne 'restoring' -or $script:errors.Count -ne 1){throw 'Partial restore missing from retry list'}
+    Restore-Entries $pending @($chain)
+    Write-Host 'PASS: resume after install-existing succeeded but original enabled state failed'
     if($script:phoneState[$chain] -ne 1 -or (Get-RecoveryPlan).Entries.Count -ne 0){throw 'Incorrect multi-session rollback'}
     Write-Host 'PASS: merged disable and removal across sessions, original explicit enabled state restored'
     $script:actions['com.facebook.services']='Удалить'
